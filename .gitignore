@@ -1,0 +1,56 @@
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Node / Bun / Frontend / Electron
+node_modules/
+dist/
+build/
+.react-router/
+electron/dist/
+electron/out/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+
+# Secrets & Credentials (NEVER commit)
+.env
+.env.*
+!.env.example
+*.properties
+*.pem
+*.key
+integration-settings.json
+
+# Local Runtime Data & Caches
+userData/
+runtime/
+logs/
+data/local/
+data/earnings/
+data/research/
+data/thesis/
+data/logs/
+data/screener/
+data/app-skills/
+data/starred.json
+data/watchlist.json
+*.db
+*.db-wal
+*.db-shm
+*.parquet
+starred.json
+data_config.json
+watchlist_config.json
+option_config.json
+package-lock.json
+**/package-lock.json
+.claude/

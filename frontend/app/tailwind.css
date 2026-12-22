@@ -1,0 +1,216 @@
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap")
+layer(base);
+
+@import "tailwindcss";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme {
+  --font-sans: Space Grotesk, SF Pro Display, Segoe UI, sans-serif;
+  --font-mono: JetBrains Mono, ui-monospace, SFMono-Regular, monospace;
+
+  --color-light-bg: #f8fafc;
+  --color-light-surface: #ffffff;
+  --color-light-border: #e2e8f0;
+
+  --background-image-light-gradient: linear-gradient(135deg, #f8fafc 0%, #f1f5fd 100%);
+
+  --shadow-light-card: 0 1px 3px 0 rgba(0, 0, 0, 0.08), 0 1px 2px -1px rgba(0, 0, 0, 0.08);
+  --shadow-light-card-hover: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+  --shadow-aurora:
+    0 22px 55px -28px rgba(14, 165, 233, 0.45), 0 14px 30px -20px rgba(16, 185, 129, 0.32);
+  --shadow-glass: 0 18px 42px -26px rgba(15, 23, 42, 0.35);
+
+  --animate-aurora-drift: aurora-drift 18s ease-in-out infinite;
+
+  @keyframes aurora-drift {
+    0%,
+    100% {
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+    50% {
+      transform: translate3d(2%, -1.5%, 0) scale(1.03);
+    }
+  }
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
+
+@utility app-shell {
+  @apply relative min-h-screen flex overflow-hidden transition-colors duration-300;
+  color: var(--shell-text);
+  background:
+    radial-gradient(1100px 480px at -10% -8%, var(--shell-glow-a), transparent 60%),
+    radial-gradient(980px 430px at 110% 6%, var(--shell-glow-b), transparent 58%),
+    linear-gradient(180deg, #f8fbff 0%, #eef6ff 48%, #edf4fb 100%);
+  isolation: isolate;
+
+  .dark & {
+    background:
+      radial-gradient(950px 460px at -8% -8%, var(--shell-glow-a), transparent 60%),
+      radial-gradient(850px 390px at 108% 4%, var(--shell-glow-b), transparent 62%),
+      linear-gradient(180deg, #020617 0%, #0b1221 50%, #020617 100%);
+  }
+
+  &::before {
+    content: "";
+    @apply pointer-events-none absolute inset-0;
+    background-image:
+      linear-gradient(to right, transparent 0%, rgba(148, 163, 184, 0.12) 1px, transparent 1px),
+      linear-gradient(to bottom, transparent 0%, rgba(148, 163, 184, 0.1) 1px, transparent 1px);
+    background-size: 56px 56px;
+    mask-image: radial-gradient(circle at 50% 28%, black 36%, transparent 86%);
+    z-index: -1;
+  }
+}
+
+@utility dark {
+  & .app-shell {
+    background:
+      radial-gradient(950px 460px at -8% -8%, var(--shell-glow-a), transparent 60%),
+      radial-gradient(850px 390px at 108% 4%, var(--shell-glow-b), transparent 62%),
+      linear-gradient(180deg, #020617 0%, #0b1221 50%, #020617 100%);
+  }
+
+  & .glass-card {
+    box-shadow: 0 18px 42px -26px rgba(15, 23, 42, 0.35);
+  }
+
+  & .kline-card {
+    box-shadow: 0 18px 42px -26px rgba(15, 23, 42, 0.35);
+  }
+}
+
+@utility app-main {
+  @apply flex-1 flex flex-col h-screen min-w-0 relative;
+}
+
+@utility app-content {
+  @apply flex-1 overflow-y-auto p-6;
+}
+
+@utility app-header {
+  @apply min-h-16 h-auto px-6 py-3 flex items-center justify-between shrink-0 sticky top-0 z-10 border-b backdrop-blur-xl;
+  background: var(--shell-header);
+  border-color: var(--shell-border);
+}
+
+@utility page-title {
+  @apply text-xl font-semibold truncate bg-linear-to-r from-cyan-500 via-sky-500 to-emerald-500 bg-clip-text text-transparent;
+}
+
+@utility glass-card {
+  @apply rounded-xl border backdrop-blur-md transition-all duration-300;
+  background: var(--shell-card);
+  border-color: var(--shell-border);
+  box-shadow:
+    0 22px 55px -28px rgba(14, 165, 233, 0.45),
+    0 14px 30px -20px rgba(16, 185, 129, 0.32);
+
+  .dark & {
+    box-shadow: 0 18px 42px -26px rgba(15, 23, 42, 0.35);
+  }
+}
+
+@utility chip {
+  @apply rounded-full border px-3 py-1 text-xs font-medium;
+  color: var(--shell-muted);
+  background: rgba(148, 163, 184, 0.1);
+  border-color: var(--shell-border);
+}
+
+@utility kline-card {
+  @apply rounded-xl border transition-colors duration-200;
+  background: var(--shell-card);
+  border-color: var(--shell-border);
+  box-shadow:
+    0 22px 55px -28px rgba(14, 165, 233, 0.45),
+    0 14px 30px -20px rgba(16, 185, 129, 0.32);
+
+  .dark & {
+    box-shadow: 0 18px 42px -26px rgba(15, 23, 42, 0.35);
+  }
+}
+
+@utility title-gradient {
+  @apply bg-linear-to-r from-cyan-500 via-sky-500 to-emerald-500 bg-clip-text text-transparent;
+}
+
+@utility light-bg-gradient {
+  :root:not(.dark) & {
+    background: transparent;
+  }
+}
+
+@utility light-card {
+  @apply glass-card;
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --shell-text: #0f172a;
+    --shell-muted: #475569;
+    --shell-border: rgba(148, 163, 184, 0.25);
+    --shell-card: rgba(255, 255, 255, 0.84);
+    --shell-header: rgba(255, 255, 255, 0.74);
+    --shell-glow-a: rgba(14, 165, 233, 0.2);
+    --shell-glow-b: rgba(16, 185, 129, 0.14);
+  }
+
+  .dark {
+    color-scheme: dark;
+    --shell-text: #e2e8f0;
+    --shell-muted: #94a3b8;
+    --shell-border: rgba(148, 163, 184, 0.2);
+    --shell-card: rgba(15, 23, 42, 0.72);
+    --shell-header: rgba(2, 6, 23, 0.68);
+    --shell-glow-a: rgba(56, 189, 248, 0.16);
+    --shell-glow-b: rgba(45, 212, 191, 0.12);
+  }
+
+  html,
+  body {
+    @apply min-h-full antialiased;
+    color: var(--shell-text);
+    font-family: "Space Grotesk", "SF Pro Display", "Segoe UI", sans-serif;
+    text-rendering: geometricPrecision;
+  }
+
+  * {
+    border-color: var(--shell-border);
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  select[data-slot="select"]:not(.appearance-auto) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.625rem center;
+    background-size: 14px 14px;
+  }
+
+  .dark select[data-slot="select"]:not(.appearance-auto) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  }
+}

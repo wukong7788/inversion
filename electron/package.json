@@ -1,0 +1,98 @@
+{
+  "name": "inversion-electron",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "bun@1.5.0",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "ELECTRON_PORT=3099 electron .",
+    "debug": "ELECTRON_ENABLE_LOGGING=1 ELECTRON_PORT=3099 electron .",
+    "debug:inspect": "ELECTRON_ENABLE_LOGGING=1 ELECTRON_PORT=3099 electron --inspect=9229 .",
+    "test": "node --test tests/*.test.js",
+    "check:syntax": "node ../scripts/check-electron-syntax.mjs",
+    "check": "bun run check:syntax && bun run test",
+    "dist": "electron-builder",
+    "dist:dir": "electron-builder --dir"
+  },
+  "build": {
+    "appId": "com.inversion.app",
+    "productName": "Inversion",
+    "mac": {
+      "category": "public.app-category.finance",
+      "target": [
+        "dmg"
+      ],
+      "icon": "assets/icon.png",
+      "hardenedRuntime": true
+    },
+    "files": [
+      "main.js",
+      "lib/**",
+      "preload.js",
+      "package.json",
+      "node_modules/**"
+    ],
+    "extraResources": [
+      {
+        "from": "../frontend",
+        "to": "frontend",
+        "filter": [
+          "build/**",
+          "package.json"
+        ]
+      },
+      {
+        "from": "../data",
+        "to": "data",
+        "filter": [
+          "**/*.py",
+          "!**/__pycache__/**",
+          "!**/*.pyc"
+        ]
+      },
+      {
+        "from": "../src",
+        "to": "src",
+        "filter": [
+          "**/*.py",
+          "!**/__pycache__/**"
+        ]
+      },
+      {
+        "from": "../strategies",
+        "to": "strategies",
+        "filter": [
+          "**/*.py",
+          "!**/__pycache__/**",
+          "!**/*.pyc"
+        ]
+      },
+      {
+        "from": "../.agents/skills",
+        "to": ".agents/skills",
+        "filter": [
+          "**/*",
+          "!code-review/**",
+          "!react-router/**",
+          "!**/__pycache__/**",
+          "!**/*.pyc"
+        ]
+      },
+      {
+        "from": "../pyproject.toml",
+        "to": "pyproject.toml"
+      },
+      {
+        "from": "../uv.lock",
+        "to": "uv.lock"
+      }
+    ],
+    "asar": true,
+    "npmRebuild": false
+  },
+  "devDependencies": {
+    "electron": "^45.2.1",
+    "electron-builder": "^26.15.0"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "options": {
+    "typeAware": true
+  },
+  "ignorePatterns": [
+    "node_modules",
+    "build",
+    ".react-router",
+    "dist",
+    "release",
+    "coverage",
+    "public/build"
+  ],
+  "rules": {
+    "no-unused-vars": "error",
+    "no-const-assign": "error",
+    "no-dupe-keys": "error",
+    "no-unreachable": "error",
+    "no-unsafe-finally": "error",
+    "no-unsafe-negation": "error",
+    "no-unsafe-optional-chaining": "error",
+    "no-unused-private-class-members": "error",
+    "for-direction": "error",
+    "no-compare-neg-zero": "error",
+    "no-cond-assign": "error",
+    "no-constant-binary-expression": "error",
+    "no-debugger": "error",
+    "no-empty": "error",
+    "no-loss-of-precision": "error",
+    "no-sparse-arrays": "error",
+    "no-unexpected-multiline": "error",
+    "no-var": "error",
+    "valid-typeof": "error",
+    "import/no-duplicates": "error",
+    "react/rules-of-hooks": "error",
+    "typescript/no-non-null-asserted-nullish-coalescing": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "unicorn/no-new-array": "off"
+  }
+}

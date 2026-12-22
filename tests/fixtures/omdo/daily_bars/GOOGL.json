@@ -1,0 +1,28 @@
+{
+  "symbol": "GOOGL",
+  "bars": [
+    {"date": "2026-07-24", "open": 168.4, "high": 170.2, "low": 167.1, "close": 169.5, "adj_close": 169.5, "volume": 24100000, "source_timestamp": "2026-07-24T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-07-29", "open": 170.1, "high": 173.4, "low": 169.4, "close": 172.8, "adj_close": 172.8, "volume": 31800000, "source_timestamp": "2026-07-29T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-08-03", "open": 173.0, "high": 175.2, "low": 171.8, "close": 174.3, "adj_close": 174.3, "volume": 22500000, "source_timestamp": "2026-08-03T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-08-06", "open": 174.1, "high": 174.8, "low": 170.2, "close": 171.4, "adj_close": 171.4, "volume": 26700000, "source_timestamp": "2026-08-06T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-08-11", "open": 171.9, "high": 174.0, "low": 169.5, "close": 173.1, "adj_close": 173.1, "volume": 21200000, "source_timestamp": "2026-08-11T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-08-14", "open": 173.5, "high": 176.8, "low": 172.9, "close": 176.2, "adj_close": 176.2, "volume": 23400000, "source_timestamp": "2026-08-14T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-08-19", "open": 176.0, "high": 177.5, "low": 172.4, "close": 173.2, "adj_close": 173.2, "volume": 29500000, "source_timestamp": "2026-08-19T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-08-24", "open": 173.8, "high": 175.4, "low": 167.0, "close": 168.9, "adj_close": 168.9, "volume": 38900000, "source_timestamp": "2026-08-24T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-08-28", "open": 169.2, "high": 172.1, "low": 168.5, "close": 171.6, "adj_close": 171.6, "volume": 25100000, "source_timestamp": "2026-08-28T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-09-02", "open": 171.8, "high": 174.9, "low": 171.0, "close": 174.2, "adj_close": 174.2, "volume": 22300000, "source_timestamp": "2026-09-02T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-09-08", "open": 174.5, "high": 178.0, "low": 173.9, "close": 177.4, "adj_close": 177.4, "volume": 24800000, "source_timestamp": "2026-09-08T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-09-14", "open": 177.2, "high": 179.6, "low": 175.8, "close": 178.9, "adj_close": 178.9, "volume": 21900000, "source_timestamp": "2026-09-14T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-09-18", "open": 179.0, "high": 181.2, "low": 176.5, "close": 177.8, "adj_close": 177.8, "volume": 27400000, "source_timestamp": "2026-09-18T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-09-24", "open": 178.1, "high": 182.3, "low": 177.4, "close": 181.7, "adj_close": 181.7, "volume": 23600000, "source_timestamp": "2026-09-24T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-09-30", "open": 181.9, "high": 184.0, "low": 180.5, "close": 183.2, "adj_close": 183.2, "volume": 25900000, "source_timestamp": "2026-09-30T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-10-05", "open": 183.4, "high": 185.1, "low": 180.8, "close": 181.9, "adj_close": 181.9, "volume": 22700000, "source_timestamp": "2026-10-05T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-10-09", "open": 182.1, "high": 186.4, "low": 181.6, "close": 185.8, "adj_close": 185.8, "volume": 24100000, "source_timestamp": "2026-10-09T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-10-14", "open": 185.5, "high": 187.2, "low": 182.9, "close": 183.6, "adj_close": 183.6, "volume": 23100000, "source_timestamp": "2026-10-14T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-10-20", "open": 183.9, "high": 186.0, "low": 181.5, "close": 184.9, "adj_close": 184.9, "volume": 26800000, "source_timestamp": "2026-10-20T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-10-24", "open": 185.2, "high": 187.8, "low": 184.0, "close": 186.4, "adj_close": 186.4, "volume": 28400000, "source_timestamp": "2026-10-24T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-10-28", "open": 186.8, "high": 188.9, "low": 185.1, "close": 187.2, "adj_close": 187.2, "volume": 34200000, "source_timestamp": "2026-10-28T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-10-29", "open": 191.0, "high": 194.2, "low": 189.4, "close": 190.8, "adj_close": 190.8, "volume": 48500000, "source_timestamp": "2026-10-29T20:00:00Z", "qc_status": "PASS"},
+    {"date": "2026-10-30", "open": 190.6, "high": 193.1, "low": 189.8, "close": 191.5, "adj_close": 191.5, "volume": 39200000, "source_timestamp": "2026-10-30T20:00:00Z", "qc_status": "PASS"}
+  ]
+}

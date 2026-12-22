@@ -1,0 +1,98 @@
+[
+  {
+    "symbol": "GOOGL",
+    "report_date": "2026-06-30",
+    "fiscal_period": "2026Q2",
+    "income_source": "SEC_10Q",
+    "income_accession": "0001652044-26-000048",
+    "income_source_url": "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000048",
+    "total_revenue_latest": 96420000000,
+    "gross_profit_latest": 56791000000,
+    "operating_income_latest": 30854000000,
+    "total_revenue_prev_year": 84742000000,
+    "gross_profit_prev_year": 49312000000,
+    "operating_income_prev_year": 27425000000,
+    "revenue_ttm": 371328000000,
+    "sec_evidence_json": {
+      "accession_number": "0001652044-26-000048",
+      "bound_facts": {
+        "total_revenue_latest": {
+          "fact_identity": "us-gaap:Revenues-q2-2026",
+          "context_ref": "c-2026q2",
+          "period_end": "2026-06-30",
+          "unit": "iso4217:USD",
+          "value": "96420000000"
+        },
+        "gross_profit_latest": {
+          "fact_identity": "us-gaap:GrossProfit-q2-2026",
+          "context_ref": "c-2026q2",
+          "period_end": "2026-06-30",
+          "unit": "iso4217:USD",
+          "value": "56791000000"
+        },
+        "operating_income_latest": {
+          "fact_identity": "us-gaap:OperatingIncomeLoss-q2-2026",
+          "context_ref": "c-2026q2",
+          "period_end": "2026-06-30",
+          "unit": "iso4217:USD",
+          "value": "30854000000"
+        },
+        "total_revenue_prev_year": {
+          "fact_identity": "us-gaap:Revenues-q2-2025",
+          "context_ref": "c-2025q2",
+          "period_end": "2025-06-30",
+          "unit": "iso4217:USD",
+          "value": "84742000000"
+        }
+      }
+    }
+  },
+  {
+    "symbol": "GOOGL",
+    "report_date": "2026-09-30",
+    "fiscal_period": "2026Q3",
+    "income_source": "SEC_10Q",
+    "income_accession": "0001652044-26-000079",
+    "income_source_url": "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000079",
+    "total_revenue_latest": 102340000000,
+    "gross_profit_latest": 60585000000,
+    "operating_income_latest": 33158000000,
+    "total_revenue_prev_year": 88268000000,
+    "gross_profit_prev_year": 51946000000,
+    "operating_income_prev_year": 28521000000,
+    "revenue_ttm": 385400000000,
+    "sec_evidence_json": {
+      "accession_number": "0001652044-26-000079",
+      "bound_facts": {
+        "total_revenue_latest": {
+          "fact_identity": "us-gaap:Revenues-q3-2026",
+          "context_ref": "c-2026q3",
+          "period_end": "2026-09-30",
+          "unit": "iso4217:USD",
+          "value": "102340000000"
+        },
+        "gross_profit_latest": {
+          "fact_identity": "us-gaap:GrossProfit-q3-2026",
+          "context_ref": "c-2026q3",
+          "period_end": "2026-09-30",
+          "unit": "iso4217:USD",
+          "value": "60585000000"
+        },
+        "operating_income_latest": {
+          "fact_identity": "us-gaap:OperatingIncomeLoss-q3-2026",
+          "context_ref": "c-2026q3",
+          "period_end": "2026-09-30",
+          "unit": "iso4217:USD",
+          "value": "33158000000"
+        },
+        "total_revenue_prev_year": {
+          "fact_identity": "us-gaap:Revenues-q3-2025",
+          "context_ref": "c-2025q3",
+          "period_end": "2025-09-30",
+          "unit": "iso4217:USD",
+          "value": "88268000000"
+        }
+      }
+    }
+  }
+]

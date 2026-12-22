@@ -1,0 +1,27 @@
+{
+  "symbol": "NVDA",
+  "bars": [
+    {
+      "date": "2026-06-11",
+      "open": 135.2,
+      "high": 137.4,
+      "low": 134.8,
+      "close": 136.9,
+      "adj_close": 136.9,
+      "volume": 245000000,
+      "source_timestamp": "2026-06-11T20:00:00Z",
+      "qc_status": "PASS"
+    },
+    {
+      "date": "2026-06-12",
+      "open": 137.1,
+      "high": 139.0,
+      "low": 136.5,
+      "close": 138.4,
+      "adj_close": 138.4,
+      "volume": 261000000,
+      "source_timestamp": "2026-06-12T20:00:00Z",
+      "qc_status": "PASS"
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Earnings · Calls & Shared Data"
+  short_description: "Summarize sourced calls using shared financial data"
+  default_prompt: "Use $earnings to retrieve and summarize the earnings call with source excerpts, refreshing missing financial data through project sync."

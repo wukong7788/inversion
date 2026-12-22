@@ -1,0 +1,24 @@
+{
+  "name": "inversion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "workspaces": [
+    "frontend",
+    "electron"
+  ],
+  "scripts": {
+    "electron": "cd electron && bun run start",
+    "electron:dev": "bun scripts/electron-dev.mjs",
+    "electron:debug": "cd frontend && bun run build && cd ../electron && bun run debug",
+    "electron:debug:no-build": "cd electron && bun run debug",
+    "electron:install": "bun install",
+    "check:harness": "bun scripts/check-harness-docs.mjs",
+    "check:py:lint": "uv run --extra dev ruff check src data strategies tests",
+    "check:py:type": "uv run --extra dev ty check",
+    "check:py:test": "uv run --extra dev pytest",
+    "check:py": "bun run check:py:lint && bun run check:py:type && bun run check:py:test",
+    "sync-version": "bun scripts/sync-version.js"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "include": ["**/*.ts", "**/*.tsx", "**/*.js", "**/*.jsx", ".react-router/types/**/*"],
+  "exclude": ["node_modules", ".venv", "build", "public/build"],
+  "compilerOptions": {
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
+    "isolatedModules": true,
+    "esModuleInterop": true,
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "resolveJsonModule": true,
+    "target": "ES2022",
+    "strict": true,
+    "allowJs": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "paths": {
+      "~/*": ["./app/*"]
+    },
+    "types": ["@react-router/node", "vite/client", "node"],
+    "rootDirs": [".", "./.react-router/types"],
+    "noEmit": true
+  }
+}

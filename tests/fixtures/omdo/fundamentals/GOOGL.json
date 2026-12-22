@@ -1,0 +1,16 @@
+{
+  "symbol": "GOOGL",
+  "market_cap": 2320000000000.0,
+  "enterprise_value": 2245000000000.0,
+  "forward_pe": 20.8,
+  "forward_eps": 9.21,
+  "pe_ttm": 21.4,
+  "ps_ttm": 6.02,
+  "p_fcf_ttm": 25.9,
+  "ev_to_ebitda_ttm": 15.2,
+  "ev_to_fcf_ttm": 25.1,
+  "fcf_yield": 0.0398,
+  "price_basis": "fixture_close",
+  "quote_time": "2026-10-30T20:00:00Z",
+  "fetched_at": "2026-10-30T20:05:00Z"
+}

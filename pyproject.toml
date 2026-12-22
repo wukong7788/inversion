@@ -1,0 +1,47 @@
+[project]
+name = "inversion"
+version = "0.1.0"
+description = "Open-source Agent-era equity research harness powered by First-Principles x Inversion Red-Team and omdo API."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "loguru>=0.7.3",
+    "pydantic>=2.9.0,<3.0.0",
+    "python-dotenv>=1.2.1",
+    "pyyaml>=6.0.3",
+    "requests>=2.32.5",
+    "trafilatura>=2.2.0",
+    "yfinance>=1.9.0",
+]
+
+[project.optional-dependencies]
+broker = [
+    "ib-async>=2.1.0",
+]
+dev = [
+    "pytest>=9.0.2",
+    "ruff>=0.17.8",
+    "ty>=1.5.0",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["frontend", "electron", "node_modules", "tests/temp"]
+
+[tool.ruff.lint]
+select = ["F", "B"]
+
+[tool.ty]
+baseline = "ty-baseline.json"
+
+[tool.ty.environment]
+python-version = "3.12"
+root = ["."]
+
+[tool.ty.src]
+include = ["src", "data", "strategies", "tests"]
+exclude = ["tests/temp"]
+
+[tool.ty.analysis]
+allowed-unresolved-imports = ["ib_async", "ib_async.*"]

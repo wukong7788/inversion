@@ -1,0 +1,61 @@
+{
+  "name": "inversion-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "scripts": {
+    "build": "react-router build",
+    "dev": "react-router dev --host 127.0.0.1",
+    "lint": "react-router typegen && oxlint --type-aware .",
+    "lint:fix": "react-router typegen && oxlint --type-aware . --fix",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "start": "react-router-serve ./build/server/index.js",
+    "typegen": "react-router typegen",
+    "typecheck": "react-router typegen && tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "test:e2e:electron": "playwright test tests/e2e/electron-smoke.spec.ts",
+    "check:quick": "bun run format:check && bun run lint && bun run typecheck",
+    "check": "bun run format:check && bun run lint && bun run typecheck && bun run test && bun run build",
+    "check:full": "bun run check && bun run test:e2e",
+    "deps:outdated": "bun outdated",
+    "deps:audit": "bun audit"
+  },
+  "dependencies": {
+    "@react-router/node": "^8.4.0",
+    "@react-router/serve": "^8.4.0",
+    "@tanstack/react-table": "^9.3.4",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "dayjs": "^1.11.19",
+    "isbot": "^5.1.40",
+    "lightweight-charts": "^5.2.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "react-router": "^8.4.0",
+    "tailwind-merge": "^3.6.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1",
+    "@react-router/dev": "^8.4.0",
+    "@react-router/fs-routes": "^8.4.0",
+    "@tailwindcss/vite": "^4.3.4",
+    "@types/node": "^26.1.1",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.90.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "tailwindcss": "^4.3.4",
+    "typescript": "^7.1.2",
+    "vite": "^8.3.5",
+    "vitest": "^5.1.0"
+  },
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "packageManager": "bun@1.5.0"
+}
