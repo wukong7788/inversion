@@ -8,6 +8,8 @@
 
 `Inversion` (named after Charlie Munger's *"Invert, always invert"*) is an open-source research harness for the AI agent era. Structured, Point-in-Time SEC EDGAR financials, 20-F ADR share ratios, ECB FX, Form 8-K events, and 13F/N-PORT holdings are handled cleanly by **[OMDO (`omdo.dev`)](https://omdo.dev)**, while the local workbench focuses on **Agent Alpha multi-agent orchestration**, **deterministic financial verification & transcript SHA-256 fingerprinting**, **first-principles decomposition**, and **isolated adversarial red-teaming**.
 
+![Inversion Ticker Graph — GOOGL SEC Lineage & Thesis Overview](docs/images/ticker-graph-overview.png)
+
 ## Quickstart (5 Minutes)
 
 1. **Get a free API key (500 requests/mo, no card required):**
@@ -37,6 +39,18 @@
 - **Verifiable MCP Case Studies:** [https://omdo.dev/research/](https://omdo.dev/research/)
 - **Plans & Pricing:** [https://omdo.dev/pricing/](https://omdo.dev/pricing/)
 - **Glama MCP Connector:** [https://glama.ai/mcp/connectors/dev.omdo/omdo](https://glama.ai/mcp/connectors/dev.omdo/omdo)
+
+## Screenshots / 界面预览
+
+| Reverse-DCF & Segment Growth Bubble Map | Peer Benchmark & 4-Quarter Hurdles |
+| :---: | :---: |
+| ![Reverse-DCF & Segment Growth Bubble Map](docs/images/reverse-dcf-and-bubble.png) | ![Peer Benchmark & 4-Quarter Hurdles](docs/images/peer-matrix-and-hurdles.png) |
+| Stage 0 market-implied expectations bar vs. first-principles bands & sub-10% segment guardrail. | Same-quarter peer division benchmark alongside rolling 4Q thesis kill-switches. |
+
+| Watchlist Screener (`Mag 7`) | Playbooks & `SKILL.md` Catalog |
+| :---: | :---: |
+| ![Watchlist Screener (Mag 7)](docs/images/screener-mag7.png) | ![Playbooks & SKILL.md Catalog](docs/images/playbooks-and-skills.png) |
+| Multi-factor momentum, RSI-14, drawdown percentiles & YoY fundamental multiples. | Built-in `SKILL.md` viewer & runtime switches for Agent Alpha research playbooks. |
 
 ---
 
