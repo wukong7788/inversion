@@ -767,6 +767,7 @@ function createSchedulerManager({
           const target = selectCandidatesWithSmartSkip({
             dueItems: pipesMap[pipe]?.due,
             upToDateItems: pipesMap[pipe]?.up_to_date,
+            skippedItems: pipesMap[pipe]?.skipped,
             smartSkip: Boolean(smartSkip),
             maxSymbolsPerRun: settings.maxSymbolsPerRun,
             record,
@@ -780,6 +781,7 @@ function createSchedulerManager({
         targetPerPipeline.earnings_watch = selectCandidatesWithSmartSkip({
           dueItems: detection.due,
           upToDateItems: detection.up_to_date,
+          skippedItems: detection.skipped,
           smartSkip: Boolean(smartSkip),
           maxSymbolsPerRun: settings.maxSymbolsPerRun,
           record,

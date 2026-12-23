@@ -47,3 +47,22 @@ def test_pipeline_detector_recognizes_up_to_date_googl_draft_and_flags_dirty_bas
     assert len(due_td) == 1
     assert due_td[0]["symbol"] == "GOOGL"
     assert "UPSTREAM_BASES_UPDATED" in due_td[0]["reason"]
+
+
+def test_pipeline_detector_skips_etf_across_all_four_tracks(tmp_path: Path):
+    seed_googl_workspace(tmp_path, fixture_dir=FIXTURE_DIR)
+    res = detect_pipeline_updates(
+        data_dir=tmp_path,
+        symbols=["GOOGL", "SMH"],
+        pipelines=["earnings_watch", "analyst_benchmark", "narrative_pulse", "thesis_deduction"],
+        fixture_dir=FIXTURE_DIR,
+        now=datetime(2026, 10, 31, 12, 0, tzinfo=timezone.utc),
+    )
+    assert res["status"] == "OK"
+    assert res["due"] == []
+    for pipe in ("earnings_watch", "analyst_benchmark", "narrative_pulse", "thesis_deduction"):
+        bucket = res["pipelines"][pipe]
+        assert [s["symbol"] for s in bucket["skipped"]] == ["SMH"]
+        assert bucket["skipped"][0]["reason"] == "ETF_NOT_APPLICABLE"
+        assert [u["symbol"] for u in bucket["up_to_date"]] == ["GOOGL"]
+        assert bucket["due"] == []

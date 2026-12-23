@@ -45,10 +45,14 @@ function logDetectorErrors(detectorErrors, { defaultPipeline = null, emitLog }) 
 }
 
 function logDetectionSummary(record, targetCount, { defaultPipeline = null, emitLog }) {
+  const etfPart =
+    Array.isArray(record.skippedEtfSymbols) && record.skippedEtfSymbols.length > 0
+      ? `，跳过 ${record.skippedEtfSymbols.length} 个 ETF`
+      : "";
   emitLog({
     level: "info",
     pipeline: defaultPipeline,
-    message: `检测完成：扫描 ${record.totalStarred} 个标的，待执行 ${targetCount} 项，智能跳过 ${record.upToDateSymbols.length} 个已有最新数据标的${record.skippedSymbols.length > 0 ? `，超出上限延后 ${record.skippedSymbols.length} 个` : ""}`,
+    message: `检测完成：扫描 ${record.totalStarred} 个标的，待执行 ${targetCount} 项，智能跳过 ${record.upToDateSymbols.length} 个已有最新数据标的${etfPart}${record.skippedSymbols.length > 0 ? `，超出上限延后 ${record.skippedSymbols.length} 个` : ""}`,
   });
 }
 
@@ -93,6 +97,7 @@ function createInitialRunRecord({
     totalStarred: 0,
     dueSymbols: [],
     upToDateSymbols: [],
+    skippedEtfSymbols: [],
     completedSymbols: [],
     cascadedDraftSymbols: [],
     failedSymbols: [],
@@ -431,16 +436,19 @@ function applyDetectionToSymbolPipelineStates({
     pipeSets[pipe] = {
       dueSet: normalizeSet(pipeBucket?.due),
       upToDateSet: normalizeSet(pipeBucket?.up_to_date),
+      skippedSet: normalizeSet(pipeBucket?.skipped),
       targetSet: normalizeSet(targetPerPipeline?.[pipe]),
     };
   }
 
   for (const pipe of effectivePipelines) {
-    const { dueSet, upToDateSet, targetSet } = pipeSets[pipe];
+    const { dueSet, upToDateSet, skippedSet, targetSet } = pipeSets[pipe];
     for (const sym of detectedSymbolOrder) {
       if (!symbolPipelineStates[sym]) symbolPipelineStates[sym] = {};
       if (targetSet.has(sym)) {
         symbolPipelineStates[sym][pipe] = "queued";
+      } else if (skippedSet.has(sym)) {
+        symbolPipelineStates[sym][pipe] = "skipped";
       } else if (smartSkip && upToDateSet.has(sym)) {
         symbolPipelineStates[sym][pipe] = "skipped";
       } else if (dueSet.has(sym) || (!smartSkip && upToDateSet.has(sym))) {

@@ -19,6 +19,46 @@ from src.core.config import DATA_DIR
 from src.data_provider import DataProvider, ProviderStatus, create_data_provider
 
 _PERIOD_RE = re.compile(r"(?:FY)?(20\d{2}Q[1-4])", re.IGNORECASE)
+_ETF_GROUP_RE = re.compile(r"(?:^|[^a-z0-9])etfs?(?:$|[^a-z0-9])", re.IGNORECASE)
+
+KNOWN_ETF_SYMBOLS: frozenset[str] = frozenset({
+    "SPY", "VOO", "IVV", "QQQ", "QQQM", "IWM", "DIA", "VTI", "VT", "RSP",
+    "EEM", "EFA", "FXI", "KWEB", "MCHI",
+    "SMH", "SOXX", "XLK", "XLF", "XLE", "XLV", "XLI", "XLP", "XLY", "XLU", "XLB", "XLRE", "XLC",
+    "IGV", "ARKK", "BOTZ", "AIQ", "HACK", "CIBR", "IBB", "XBI",
+    "TLT", "IEF", "SHY", "HYG", "LQD", "AGG", "BND",
+    "GLD", "IAU", "SLV", "USO", "UNG", "IBIT", "FBTC",
+    "TQQQ", "SQQQ", "SOXL", "SOXS", "SPXL", "UPRO", "UVXY", "VXX",
+})
+
+
+def load_etf_symbols(data_dir: Path) -> set[str]:
+    """Return known ETF tickers merged with any ETF-named watchlist groups in data_dir."""
+    etfs = set(KNOWN_ETF_SYMBOLS)
+    watchlist_path = data_dir / "watchlist.json"
+    try:
+        if watchlist_path.is_symlink() or not watchlist_path.is_file():
+            return etfs
+        resolved_root = data_dir.resolve()
+        if not watchlist_path.resolve().is_relative_to(resolved_root):
+            return etfs
+        payload = json.loads(watchlist_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, ValueError):
+        return etfs
+    if isinstance(payload, dict) and isinstance(payload.get("groups"), list):
+        for group in payload["groups"]:
+            if not isinstance(group, dict):
+                continue
+            name = str(group.get("name") or "")
+            if not _ETF_GROUP_RE.search(name):
+                continue
+            raw_syms = group.get("symbols")
+            if isinstance(raw_syms, list):
+                for raw in raw_syms:
+                    clean = str(raw or "").strip().upper()
+                    if clean:
+                        etfs.add(clean)
+    return etfs
 
 
 def _normalize_fiscal_period(raw: str | None) -> str | None:
@@ -291,19 +331,37 @@ def detect_starred_earnings_updates(
             "symbols": [],
             "due": [],
             "up_to_date": [],
+            "skipped": [],
             "errors": [],
             "items": [],
         }
 
+    etf_symbols = load_etf_symbols(resolved_dir)
     active_provider = provider or create_data_provider(fixture_dir=fixture_dir)
     local_coverage = scan_local_earnings_coverage(resolved_dir)
 
-    items = [
-        _inspect_symbol(sym, local_coverage.get(sym), active_provider)
-        for sym in target_symbols
-    ]
+    items = []
+    for sym in target_symbols:
+        if sym in etf_symbols:
+            items.append(
+                {
+                    "symbol": sym,
+                    "state": "SKIPPED_ETF",
+                    "reason": "ETF_NOT_APPLICABLE",
+                    "provider_status": "SKIPPED",
+                    "error": None,
+                    "target_period": None,
+                    "period_end": None,
+                    "accession_number": None,
+                    "accepted_at_utc": None,
+                }
+            )
+            continue
+        items.append(_inspect_symbol(sym, local_coverage.get(sym), active_provider))
+
     due = [item for item in items if item["state"] == "DUE"]
     up_to_date = [item for item in items if item["state"] == "UP_TO_DATE"]
+    skipped = [item for item in items if item["state"] == "SKIPPED_ETF"]
     errors = [item for item in items if item["state"] == "ERROR"]
 
     return {
@@ -311,6 +369,7 @@ def detect_starred_earnings_updates(
         "symbols": target_symbols,
         "due": due,
         "up_to_date": up_to_date,
+        "skipped": skipped,
         "errors": errors,
         "items": items,
     }

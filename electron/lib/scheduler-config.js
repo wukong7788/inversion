@@ -603,6 +603,7 @@ function buildThesisDeductionDraftPrompt({
 function selectCandidatesWithSmartSkip({
   dueItems,
   upToDateItems,
+  skippedItems = [],
   smartSkip,
   maxSymbolsPerRun,
   record,
@@ -611,6 +612,30 @@ function selectCandidatesWithSmartSkip({
 }) {
   const safeDue = Array.isArray(dueItems) ? dueItems : [];
   const safeUpToDate = Array.isArray(upToDateItems) ? upToDateItems : [];
+  const safeSkipped = Array.isArray(skippedItems) ? skippedItems : [];
+
+  if (safeSkipped.length > 0) {
+    if (!Array.isArray(record.skippedEtfSymbols)) {
+      record.skippedEtfSymbols = [];
+    }
+    for (const s of safeSkipped) {
+      const cleanSym = typeof s?.symbol === "string" ? s.symbol.trim().toUpperCase() : "";
+      if (!cleanSym) continue;
+      const isEtfSkip = s.reason === "ETF_NOT_APPLICABLE" || s.state === "SKIPPED_ETF";
+      if (isEtfSkip && !record.skippedEtfSymbols.includes(cleanSym)) {
+        record.skippedEtfSymbols.push(cleanSym);
+      }
+      onLog({
+        level: "skip",
+        pipeline,
+        symbol: cleanSym,
+        message: isEtfSkip
+          ? `跳过 ETF 标的 ${cleanSym}（ETF 不适用个股投研流水线）`
+          : `跳过 ${cleanSym}${s.reason ? `（${s.reason}）` : ""}`,
+        detail: s.reason || (isEtfSkip ? "ETF_NOT_APPLICABLE" : null),
+      });
+    }
+  }
 
   if (smartSkip) {
     for (const u of safeUpToDate) {

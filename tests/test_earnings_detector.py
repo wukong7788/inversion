@@ -420,3 +420,50 @@ def test_detector_ignores_late_10k_same_quarter_8k_and_catches_uncovered_next_qu
     assert by_sym["LATE10K"]["state"] == "UP_TO_DATE"
     assert by_sym["NEXT8K"]["state"] == "DUE"
     assert by_sym["NEXT8K"]["reason"] == "NEW_8K_EARNINGS_RELEASE"
+
+
+def test_detector_skips_known_and_group_etfs_without_provider_calls(tmp_path: Path) -> None:
+    from src.automation.earnings_detector import load_etf_symbols
+
+    (tmp_path / "watchlist.json").write_text(
+        json.dumps(
+            {
+                "groups": [
+                    {"name": "核心ETF", "symbols": ["XLF", "MYETF"]},
+                    {"name": "Netflix", "symbols": ["NFLX"]},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded_etfs = load_etf_symbols(tmp_path)
+    assert "MYETF" in loaded_etfs
+    assert "NFLX" not in loaded_etfs
+
+    class _ExplodingProvider:
+        def get_financials(self, *_args, **_kwargs):
+            raise AssertionError("ETF must not query financials")
+
+        def get_company_events_8k(self, *_args, **_kwargs):
+            raise AssertionError("ETF must not query 8-K events")
+
+    res = detect_starred_earnings_updates(
+        data_dir=tmp_path,
+        symbols=["SMH", "SPY", "MYETF"],
+        provider=_ExplodingProvider(),  # type: ignore[arg-type]
+    )
+    assert res["status"] == "OK"
+    assert res["due"] == []
+    assert res["up_to_date"] == []
+    assert res["errors"] == []
+    assert [s["symbol"] for s in res["skipped"]] == ["SMH", "SPY", "MYETF"]
+    assert all(s["reason"] == "ETF_NOT_APPLICABLE" for s in res["skipped"])
+
+    # Symlinked watchlist.json outside data_dir must be ignored safely
+    sym_dir = tmp_path / "sym_case"
+    sym_dir.mkdir(parents=True, exist_ok=True)
+    ext_wl = tmp_path / "external_wl.json"
+    ext_wl.write_text(json.dumps({"groups": [{"name": "Custom ETFs", "symbols": ["BADSYM"]}]}), encoding="utf-8")
+    (sym_dir / "watchlist.json").symlink_to(ext_wl)
+    assert "BADSYM" not in load_etf_symbols(sym_dir)

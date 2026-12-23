@@ -20,6 +20,7 @@ from typing import Any
 
 from src.automation.earnings_detector import (
     detect_starred_earnings_updates,
+    load_etf_symbols,
     load_starred_symbols,
 )
 from src.core.config import DATA_DIR
@@ -109,10 +110,23 @@ def _detect_analyst_benchmark(
     *,
     now: datetime,
     max_age_days: int = 7,
+    etf_symbols: set[str] | None = None,
 ) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     cutoff = now - timedelta(days=max_age_days)
+    etfs = etf_symbols or set()
     for sym in symbols:
+        if sym in etfs:
+            items.append(
+                {
+                    "symbol": sym,
+                    "state": "SKIPPED_ETF",
+                    "reason": "ETF_NOT_APPLICABLE",
+                    "target_period": None,
+                    "analyst_report": None,
+                }
+            )
+            continue
         analyst_rep = _latest_analyst_report(data_dir, sym)
         earnings_rep = _latest_earnings_report(data_dir, sym)
         if analyst_rep is None:
@@ -168,6 +182,7 @@ def _detect_analyst_benchmark(
         "pipeline": "analyst_benchmark",
         "due": [i for i in items if i["state"] == "DUE"],
         "up_to_date": [i for i in items if i["state"] == "UP_TO_DATE"],
+        "skipped": [i for i in items if i["state"] == "SKIPPED_ETF"],
         "errors": [],
         "items": items,
     }
@@ -180,10 +195,22 @@ def _detect_narrative_pulse(
     *,
     now: datetime,
     max_age_days: int = 7,
+    etf_symbols: set[str] | None = None,
 ) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     cutoff = now - timedelta(days=max_age_days)
+    etfs = etf_symbols or set()
     for sym in symbols:
+        if sym in etfs:
+            items.append(
+                {
+                    "symbol": sym,
+                    "state": "SKIPPED_ETF",
+                    "reason": "ETF_NOT_APPLICABLE",
+                    "as_of_date": None,
+                }
+            )
+            continue
         nar_path = data_dir / "research" / "narratives" / sym / "latest.json"
         if not nar_path.is_file():
             items.append(
@@ -264,6 +291,7 @@ def _detect_narrative_pulse(
         "pipeline": "narrative_pulse",
         "due": [i for i in items if i["state"] == "DUE"],
         "up_to_date": [i for i in items if i["state"] == "UP_TO_DATE"],
+        "skipped": [i for i in items if i["state"] == "SKIPPED_ETF"],
         "errors": [i for i in items if i["state"] == "ERROR"],
         "items": items,
     }
@@ -272,9 +300,22 @@ def _detect_narrative_pulse(
 def _detect_thesis_deduction(
     data_dir: Path,
     symbols: list[str],
+    *,
+    etf_symbols: set[str] | None = None,
 ) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
+    etfs = etf_symbols or set()
     for sym in symbols:
+        if sym in etfs:
+            items.append(
+                {
+                    "symbol": sym,
+                    "state": "SKIPPED_ETF",
+                    "reason": "ETF_NOT_APPLICABLE",
+                    "target_period": None,
+                }
+            )
+            continue
         earnings_rep = _latest_earnings_report(data_dir, sym)
         analyst_rep = _latest_analyst_report(data_dir, sym)
         nar_path = data_dir / "research" / "narratives" / sym / "latest.json"
@@ -353,6 +394,7 @@ def _detect_thesis_deduction(
         "pipeline": "thesis_deduction",
         "due": [i for i in items if i["state"] == "DUE"],
         "up_to_date": [i for i in items if i["state"] == "UP_TO_DATE"],
+        "skipped": [i for i in items if i["state"] == "SKIPPED_ETF"],
         "errors": [],
         "items": items,
     }
@@ -382,11 +424,15 @@ def detect_pipeline_updates(
         return {
             "status": "EMPTY",
             "symbols": [],
-            "pipelines": {p: {"pipeline": p, "due": [], "up_to_date": [], "errors": [], "items": []} for p in selected},
+            "pipelines": {
+                p: {"pipeline": p, "due": [], "up_to_date": [], "skipped": [], "errors": [], "items": []}
+                for p in selected
+            },
             "due": [],
             "errors": [],
         }
 
+    etf_symbols = load_etf_symbols(resolved_dir)
     active_provider = provider or create_data_provider(fixture_dir=fixture_dir)
     ref_now = now or datetime.now(timezone.utc)
     pipeline_results: dict[str, Any] = {}
@@ -403,6 +449,7 @@ def detect_pipeline_updates(
             "pipeline": "earnings_watch",
             "due": ew["due"],
             "up_to_date": ew["up_to_date"],
+            "skipped": ew.get("skipped", []),
             "errors": ew["errors"],
             "items": ew["items"],
         }
@@ -411,7 +458,11 @@ def detect_pipeline_updates(
 
     if "analyst_benchmark" in selected:
         ab = _detect_analyst_benchmark(
-            resolved_dir, target_symbols, now=ref_now, max_age_days=max_age_days
+            resolved_dir,
+            target_symbols,
+            now=ref_now,
+            max_age_days=max_age_days,
+            etf_symbols=etf_symbols,
         )
         pipeline_results["analyst_benchmark"] = ab
         flat_due.extend([{**d, "pipeline": "analyst_benchmark"} for d in ab["due"]])
@@ -423,13 +474,14 @@ def detect_pipeline_updates(
             active_provider,
             now=ref_now,
             max_age_days=max_age_days,
+            etf_symbols=etf_symbols,
         )
         pipeline_results["narrative_pulse"] = np_res
         flat_due.extend([{**d, "pipeline": "narrative_pulse"} for d in np_res["due"]])
         flat_errors.extend([{**e, "pipeline": "narrative_pulse"} for e in np_res["errors"]])
 
     if "thesis_deduction" in selected:
-        td = _detect_thesis_deduction(resolved_dir, target_symbols)
+        td = _detect_thesis_deduction(resolved_dir, target_symbols, etf_symbols=etf_symbols)
         pipeline_results["thesis_deduction"] = td
         flat_due.extend([{**d, "pipeline": "thesis_deduction"} for d in td["due"]])
 

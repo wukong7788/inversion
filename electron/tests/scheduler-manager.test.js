@@ -2008,3 +2008,122 @@ test("schedulerManager smartSkip backfill respects single-quarter precedence ove
   });
   assert.equal(spawned2.filter((a) => a.includes("data.earnings_fact_check")).length, 0);
 });
+
+test("schedulerManager skips ETF_NOT_APPLICABLE even with smartSkip false and illuminates skipped state", async (t) => {
+  const { root, userData, dataDir } = makeTempProjectFixture(t);
+  const spawned = [];
+  let llmRuns = 0;
+
+  // Seed leftover un-audited SMH evidence/report to prove ETF skip never triggers SEC backfill
+  const smhEv = path.join(dataDir, "earnings", "evidence", "SMH_2026Q3");
+  const smhRep = path.join(dataDir, "earnings", "reports", "SMH");
+  fs.mkdirSync(smhEv, { recursive: true });
+  fs.mkdirSync(smhRep, { recursive: true });
+  fs.writeFileSync(path.join(smhEv, "financial-facts.json"), "{}");
+  fs.writeFileSync(path.join(smhRep, "SMH_2026Q3.md"), "# SMH\n");
+
+  const detection = {
+    schema_version: "pipeline-detect/v1",
+    symbols: ["SMH"],
+    pipelines: {
+      earnings_watch: {
+        pipeline: "earnings_watch",
+        due: [],
+        up_to_date: [],
+        skipped: [{ symbol: "SMH", state: "SKIPPED_ETF", reason: "ETF_NOT_APPLICABLE" }],
+        errors: [],
+      },
+      analyst_benchmark: {
+        pipeline: "analyst_benchmark",
+        due: [],
+        up_to_date: [],
+        skipped: [{ symbol: "SMH", state: "SKIPPED_ETF", reason: "ETF_NOT_APPLICABLE" }],
+        errors: [],
+      },
+      narrative_pulse: {
+        pipeline: "narrative_pulse",
+        due: [],
+        up_to_date: [],
+        skipped: [{ symbol: "SMH", state: "SKIPPED_ETF", reason: "ETF_NOT_APPLICABLE" }],
+        errors: [],
+      },
+      thesis_deduction: {
+        pipeline: "thesis_deduction",
+        due: [],
+        up_to_date: [],
+        skipped: [{ symbol: "SMH", state: "SKIPPED_ETF", reason: "ETF_NOT_APPLICABLE" }],
+        errors: [],
+      },
+    },
+    errors: [],
+  };
+
+  const manager = createSchedulerManager({
+    app: { getPath: () => userData },
+    projectRoot: root,
+    runtime: { dataDir: () => dataDir },
+    settingsStore: { omdoCredentialEnvironment: async () => ({ OMDO_API_KEY: "test-key" }) },
+    runnerFactory: () => ({
+      agyRunner: {
+        runPrompt: async () => {
+          llmRuns += 1;
+          return { exitCode: 0 };
+        },
+        abortRun: () => {},
+        cleanup: () => {},
+      },
+      codexRunner: { runPrompt: async () => {}, abortRun: () => {}, cleanup: () => {} },
+    }),
+    spawnImpl: (_bin, args) => {
+      spawned.push(args);
+      if (args.includes("src.automation.earnings_detector")) {
+        return createFakeChildProcess({
+          stdoutText: `${JSON.stringify({
+            status: "OK",
+            symbols: ["SMH"],
+            due: [],
+            up_to_date: [],
+            skipped: [{ symbol: "SMH", state: "SKIPPED_ETF", reason: "ETF_NOT_APPLICABLE" }],
+            errors: [],
+          })}\n`,
+          exitCode: 0,
+        });
+      }
+      return createFakeChildProcess({ stdoutText: `${JSON.stringify(detection)}\n`, exitCode: 0 });
+    },
+  });
+
+  manager.saveSettings({ autoRefreshScreener: false });
+  const res = await manager.runNow({
+    dryRun: false,
+    symbols: ["SMH"],
+    pipelines: ["earnings_watch", "analyst_benchmark", "narrative_pulse", "thesis_deduction"],
+    smartSkip: false,
+  });
+
+  assert.equal(res.record.status, "completed");
+  assert.equal(llmRuns, 0);
+  assert.equal(spawned.filter((a) => a.includes("src.automation.research_bundle")).length, 0);
+  assert.equal(spawned.filter((a) => a.includes("data.earnings_fact_check")).length, 0);
+  assert.deepEqual(res.record.skippedEtfSymbols, ["SMH"]);
+  assert.deepEqual(res.record.symbolPipelineStates?.SMH, {
+    earnings_watch: "skipped",
+    analyst_benchmark: "skipped",
+    narrative_pulse: "skipped",
+    thesis_deduction: "skipped",
+  });
+  const logs = manager.getLogs({ runId: res.record.runId });
+  assert.ok(logs.entries.some((e) => e.level === "skip" && e.message.includes("跳过 ETF 标的 SMH")));
+
+  // Legacy single-pipeline (pipelines: null) + dryRun: true also illuminates skipped + counts skippedEtfSymbols
+  const dryLegacy = await manager.runNow({
+    dryRun: true,
+    symbols: ["SMH"],
+    pipelines: null,
+  });
+  assert.equal(dryLegacy.record.status, "completed");
+  assert.deepEqual(dryLegacy.record.skippedEtfSymbols, ["SMH"]);
+  assert.deepEqual(dryLegacy.record.symbolPipelineStates?.SMH, {
+    earnings_watch: "skipped",
+  });
+});
