@@ -4,6 +4,13 @@ version = "0.1.0"
 description = "Open-source Agent-era equity research harness powered by First-Principles x Inversion Red-Team and omdo API."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
+
+[project.urls]
+Homepage = "https://github.com/wukong7788/inversion"
+DataAPI = "https://omdo.dev"
+Documentation = "https://omdo.dev/docs/mcp/"
+Dashboard = "https://omdo.dev/dashboard/"
+
 dependencies = [
     "loguru>=0.7.3",
     "pydantic>=2.9.0,<3.0.0",
