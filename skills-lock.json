@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "omdo": {
+      "commit": "1c1181d2c4ba75b491ead4e650653871d7f36f5f",
+      "computedHash": "5e7fe02a660910c7664907961c7948f89a25ab8f7eb1d09236bcc539c5322c5d",
+      "skillPath": "skills/omdo/SKILL.md",
+      "source": "wukong7788/omdo-mcp",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
