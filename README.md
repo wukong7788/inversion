@@ -5,6 +5,7 @@
 [![OMDO SEC API & MCP](https://img.shields.io/badge/Data%20API-omdo.dev-2563EB)](https://omdo.dev)
 [![Get Free API Key](https://img.shields.io/badge/Sandbox-500%20Free%20req%2Fmo-059669)](https://omdo.dev/dashboard/)
 [![Hosted MCP on Glama](https://img.shields.io/badge/MCP-Glama%20Verified-0F172A)](https://glama.ai/mcp/connectors/dev.omdo/omdo)
+[![Listed in ToolIndex](https://toolindex.org/badges/toolindex.svg)](https://toolindex.org/)
 
 `Inversion` (named after Charlie Munger's *"Invert, always invert"*) is an open-source research harness for the AI agent era. Structured, Point-in-Time SEC EDGAR financials, 20-F ADR share ratios, ECB FX, Form 8-K events, and 13F/N-PORT holdings are handled cleanly by **[OMDO (`omdo.dev`)](https://omdo.dev)**, while the local workbench focuses on **Agent Alpha multi-agent orchestration**, **deterministic financial verification & transcript SHA-256 fingerprinting**, **first-principles decomposition**, and **isolated adversarial red-teaming**.
 
