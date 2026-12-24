@@ -1,19 +1,63 @@
+import { BrokerIcon } from "~/components/icons/broker-icons";
 import { getMoomooBadgeInfo } from "~/components/settings/moomoo-cli-status-section";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 
+interface RemoteBrokerDescriptor {
+  id: AgentConnectorId;
+  brokerId: BrokerMcpId;
+  label: string;
+  defaultEndpoint: string;
+  description: string;
+  toolsLabel: string;
+}
+
+const REMOTE_BROKER_DESCRIPTORS: RemoteBrokerDescriptor[] = [
+  {
+    id: "ibkrMcp",
+    brokerId: "ibkr",
+    label: "IBKR MCP",
+    defaultEndpoint: "https://api.ibkr.com/v1/api/mcp-public",
+    description: "免网关 OAuth 工具（账户、行情、K 线、期权链与对话委托；下单需 IB App 批准）",
+    toolsLabel: "支持查询与授权委托",
+  },
+  {
+    id: "longbridgeMcp",
+    brokerId: "longbridge",
+    label: "Longbridge MCP",
+    defaultEndpoint: "https://mcp.longbridge.com",
+    description: "长桥官方远程 OAuth MCP（美/港/新/A 股行情、期权链、持仓与 App 确认下单）",
+    toolsLabel: "支持查询与下单",
+  },
+  {
+    id: "robinhoodMcp",
+    brokerId: "robinhood",
+    label: "Robinhood MCP",
+    defaultEndpoint: "https://agent.robinhood.com/mcp/trading",
+    description: "Robinhood Agentic Trading OAuth MCP（独立子账户、行情、持仓与 App 审批下单）",
+    toolsLabel: "支持查询与下单",
+  },
+];
+
 interface ConnectorMenuPopoverProps {
   ibkrEnabled: boolean;
   ibkrAuth: IbMcpAuthStatus | null;
   endpoint: string;
+  enabledConnectors?: Record<AgentConnectorId, boolean>;
+  connectorsState?: AgentConnectorsState | null;
   hasElectron: boolean;
   bridgeSupported?: boolean;
+  brokerBridgeSupported?: boolean;
   saving: boolean;
   authorizing: boolean;
+  authorizingId?: AgentConnectorId | null;
+  authorizingByConnector?: Partial<Record<AgentConnectorId, boolean>>;
   errorMessage: string | null;
   mcpTools?: IbMcpToolInfo[];
   toolsLoading?: boolean;
+  connectorTools?: Partial<Record<AgentConnectorId, IbMcpToolInfo[]>>;
+  connectorToolsLoading?: Partial<Record<AgentConnectorId, boolean>>;
   moomooStatus?: MoomooCliStatus | null;
   moomooChecking?: boolean;
   moomooUpdating?: boolean;
@@ -27,8 +71,11 @@ interface ConnectorMenuPopoverProps {
   onUpdateMoomoo?: () => void;
   onLoginMoomoo?: () => void;
   onRefreshTools?: () => void;
+  onRefreshConnectorTools?: (connectorId: AgentConnectorId) => void;
   onToggleIbkr: (nextEnabled: boolean) => void;
   onAuthorizeIbkr: () => void;
+  onToggleConnector?: (connectorId: AgentConnectorId, nextEnabled: boolean) => void;
+  onAuthorizeConnector?: (connectorId: AgentConnectorId) => void;
   onClose: () => void;
 }
 
@@ -36,13 +83,20 @@ export function ConnectorMenuPopover({
   ibkrEnabled,
   ibkrAuth,
   endpoint,
+  enabledConnectors,
+  connectorsState,
   hasElectron,
   bridgeSupported = true,
+  brokerBridgeSupported,
   saving,
   authorizing,
+  authorizingId = null,
+  authorizingByConnector,
   errorMessage,
   mcpTools = [],
   toolsLoading = false,
+  connectorTools,
+  connectorToolsLoading,
   moomooStatus = null,
   moomooChecking = false,
   moomooUpdating = false,
@@ -56,31 +110,22 @@ export function ConnectorMenuPopover({
   onUpdateMoomoo,
   onLoginMoomoo,
   onRefreshTools,
+  onRefreshConnectorTools,
   onToggleIbkr,
   onAuthorizeIbkr,
+  onToggleConnector,
+  onAuthorizeConnector,
   onClose,
 }: ConnectorMenuPopoverProps) {
-  const isAuthorized = Boolean(ibkrAuth?.connected);
-  const isExpired = Boolean(ibkrAuth?.expired);
   const moomooBadge = getMoomooBadgeInfo(moomooStatus);
   const moomooApiFailed = Boolean(moomooStatus?.installed && moomooStatus.apiReachable === false);
   const moomooBadgeTone = moomooApiFailed ? "bad" : moomooBadge.tone;
   const moomooBadgeLabel = moomooApiFailed ? "连通异常" : moomooBadge.shortLabel;
   const moomooErrorText = moomooError ?? moomooStatus?.error ?? null;
 
-  const statusText = !ibkrEnabled
-    ? "已关闭"
-    : isAuthorized
-      ? ibkrAuth?.maskedAccountId
-        ? `已授权 (${ibkrAuth.maskedAccountId})`
-        : "已授权"
-      : isExpired
-        ? "授权已过期"
-        : "未授权";
-
   return (
     <div
-      className="absolute bottom-full mb-2 left-0 z-50 w-80 rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border shadow-xl overflow-hidden divide-y divide-slate-200/70 dark:divide-slate-800/70 animate-in fade-in duration-100"
+      className="absolute bottom-full mb-2 left-0 z-50 w-84 max-h-[75vh] overflow-y-auto rounded-2xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border shadow-xl divide-y divide-slate-200/70 dark:divide-slate-800/70 animate-in fade-in duration-100"
       style={{ borderColor: "var(--shell-border)" }}
     >
       <div className="flex items-center justify-between px-3.5 py-2.5">
@@ -97,127 +142,207 @@ export function ConnectorMenuPopover({
         </button>
       </div>
 
-      <div className="px-3.5 py-3 space-y-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                IBKR MCP
-              </span>
-              <Badge
-                variant="outline"
+      {REMOTE_BROKER_DESCRIPTORS.map((desc) => {
+        const info = connectorsState?.[desc.id];
+        const enabled =
+          desc.id === "ibkrMcp"
+            ? (enabledConnectors?.ibkrMcp ?? ibkrEnabled)
+            : Boolean(enabledConnectors?.[desc.id]);
+        const auth = desc.id === "ibkrMcp" ? (info?.auth ?? ibkrAuth) : (info?.auth ?? null);
+        const activeEndpoint =
+          desc.id === "ibkrMcp"
+            ? (info?.endpoint ?? endpoint)
+            : (info?.endpoint ?? desc.defaultEndpoint);
+        const isAuthorized = Boolean(auth?.connected);
+        const isExpired = Boolean(auth?.expired);
+        const isEndpointMismatch = Boolean(auth?.endpointMismatch);
+        const isBrokerBridgeSupported =
+          desc.id === "ibkrMcp" ? bridgeSupported : (brokerBridgeSupported ?? bridgeSupported);
+        const isAuthorizingThis =
+          Boolean(authorizingByConnector?.[desc.id]) ||
+          authorizingId === desc.id ||
+          (desc.id === "ibkrMcp" && authorizing);
+        const tools =
+          desc.id === "ibkrMcp"
+            ? (connectorTools?.ibkrMcp ?? mcpTools)
+            : (connectorTools?.[desc.id] ?? []);
+        const isToolsLoading =
+          desc.id === "ibkrMcp"
+            ? (connectorToolsLoading?.ibkrMcp ?? toolsLoading)
+            : Boolean(connectorToolsLoading?.[desc.id]);
+        const statusText = !enabled
+          ? "已关闭"
+          : isAuthorized
+            ? auth?.maskedAccountId
+              ? `已授权 (${auth.maskedAccountId})`
+              : "已授权"
+            : isEndpointMismatch
+              ? "节点已变更"
+              : isExpired
+                ? "授权已过期"
+                : "未授权";
+
+        const handleToggle = () => {
+          if (onToggleConnector) {
+            onToggleConnector(desc.id, !enabled);
+          } else if (desc.id === "ibkrMcp") {
+            onToggleIbkr(!enabled);
+          }
+        };
+
+        const handleAuthorize = () => {
+          if (onAuthorizeConnector) {
+            onAuthorizeConnector(desc.id);
+          } else if (desc.id === "ibkrMcp") {
+            onAuthorizeIbkr();
+          }
+        };
+
+        const handleRefresh = () => {
+          if (onRefreshConnectorTools) {
+            onRefreshConnectorTools(desc.id);
+          } else if (desc.id === "ibkrMcp" && onRefreshTools) {
+            onRefreshTools();
+          }
+        };
+
+        return (
+          <div key={desc.id} className="px-3.5 py-3 space-y-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <BrokerIcon broker={desc.brokerId} size={16} />
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    {desc.label}
+                  </span>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      "text-[10px] h-4 px-1.5 font-medium",
+                      !enabled
+                        ? "border-slate-300/80 text-slate-500 dark:border-slate-700 dark:text-slate-400"
+                        : isAuthorized
+                          ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                          : "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                    )}
+                  >
+                    {statusText}
+                  </Badge>
+                </div>
+                <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {desc.description}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={enabled}
+                aria-label={`开关 ${desc.label} 连接器`}
+                disabled={saving}
+                onClick={handleToggle}
                 className={cn(
-                  "text-[10px] h-4 px-1.5 font-medium",
-                  !ibkrEnabled
-                    ? "border-slate-300/80 text-slate-500 dark:border-slate-700 dark:text-slate-400"
-                    : isAuthorized
-                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                      : "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                  "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50",
+                  enabled ? "bg-emerald-500 dark:bg-emerald-600" : "bg-slate-300 dark:bg-slate-700",
                 )}
               >
-                {statusText}
-              </Badge>
+                <span
+                  className={cn(
+                    "inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform",
+                    enabled ? "translate-x-4.5" : "translate-x-1",
+                  )}
+                />
+              </button>
             </div>
-            <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              免网关 OAuth 工具（账户、行情、K 线、期权链与对话委托；下单需 IB App 批准）
-            </p>
-          </div>
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={ibkrEnabled}
-            aria-label="开关 IBKR MCP 连接器"
-            disabled={saving}
-            onClick={() => onToggleIbkr(!ibkrEnabled)}
-            className={cn(
-              "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-50",
-              ibkrEnabled ? "bg-emerald-500 dark:bg-emerald-600" : "bg-slate-300 dark:bg-slate-700",
-            )}
-          >
-            <span
-              className={cn(
-                "inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow-xs transition-transform",
-                ibkrEnabled ? "translate-x-4.5" : "translate-x-1",
-              )}
-            />
-          </button>
-        </div>
+            <div className="text-[10px] font-mono text-slate-400 truncate" title={activeEndpoint}>
+              {activeEndpoint}
+            </div>
 
-        <div className="text-[10px] font-mono text-slate-400 truncate" title={endpoint}>
-          {endpoint}
-        </div>
-
-        {ibkrEnabled && hasElectron && !isAuthorized && (
-          <div className="pt-1.5 flex items-center justify-between gap-2 border-t border-slate-200/70 dark:border-slate-800/70">
-            <span className="text-[10px] text-amber-600 dark:text-amber-400">
-              {isExpired ? "授权已过期，需重新登录" : "需完成 OAuth 授权以读取持仓"}
-            </span>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={authorizing}
-              onClick={onAuthorizeIbkr}
-              className="h-6 px-2 text-[10px] rounded-lg shrink-0"
-            >
-              {authorizing ? "授权中..." : isExpired ? "重新授权" : "去授权"}
-            </Button>
-          </div>
-        )}
-
-        {ibkrEnabled && hasElectron && isAuthorized && !bridgeSupported && (
-          <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-800/70">
-            <span className="text-[10px] text-amber-600 dark:text-amber-400 leading-snug block">
-              当前 Electron 主进程未加载 MCP 实时桥接，请重启桌面端 (bun run electron:dev) 后生效。
-            </span>
-          </div>
-        )}
-
-        {ibkrEnabled && hasElectron && isAuthorized && bridgeSupported && (
-          <div className="pt-1.5 space-y-1 border-t border-slate-200/70 dark:border-slate-800/70">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
-                {toolsLoading
-                  ? "正在发现 IBKR MCP 工具..."
-                  : mcpTools.length > 0
-                    ? `已挂载 ${mcpTools.length} 个 MCP 工具（支持查询与授权委托）`
-                    : "已就绪（对话时自动挂载 IBKR MCP 工具）"}
-              </span>
-              {onRefreshTools && (
-                <button
+            {enabled && hasElectron && !isAuthorized && (
+              <div className="pt-1.5 flex items-center justify-between gap-2 border-t border-slate-200/70 dark:border-slate-800/70">
+                <span className="text-[10px] text-amber-600 dark:text-amber-400">
+                  {isEndpointMismatch
+                    ? "节点已变更，需重新授权"
+                    : isExpired
+                      ? "授权已过期，需重新登录"
+                      : "需完成 OAuth 授权以启用工具"}
+                </span>
+                <Button
                   type="button"
-                  disabled={toolsLoading}
-                  onClick={onRefreshTools}
-                  className="text-[10px] text-cyan-600 hover:text-cyan-700 dark:text-cyan-400 dark:hover:text-cyan-300 disabled:opacity-50 cursor-pointer shrink-0"
+                  size="sm"
+                  variant="outline"
+                  disabled={isAuthorizingThis}
+                  onClick={handleAuthorize}
+                  className="h-6 px-2 text-[10px] rounded-lg shrink-0"
                 >
-                  {toolsLoading ? "刷新中" : "刷新工具"}
-                </button>
-              )}
-            </div>
-            {mcpTools.length > 0 && (
-              <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400 leading-relaxed max-h-20 overflow-y-auto break-words">
-                {mcpTools
-                  .slice(0, 12)
-                  .map((tool) => tool.name)
-                  .join(" · ")}
-                {mcpTools.length > 12 ? ` · +${mcpTools.length - 12}` : ""}
-              </p>
+                  {isAuthorizingThis
+                    ? "授权中..."
+                    : isExpired || isEndpointMismatch
+                      ? "重新授权"
+                      : "去授权"}
+                </Button>
+              </div>
+            )}
+
+            {enabled && hasElectron && isAuthorized && !isBrokerBridgeSupported && (
+              <div className="pt-1.5 border-t border-slate-200/70 dark:border-slate-800/70">
+                <span className="text-[10px] text-amber-600 dark:text-amber-400 leading-snug block">
+                  当前 Electron 主进程未加载 MCP 实时桥接，请重启桌面端 (bun run electron:dev)
+                  后生效。
+                </span>
+              </div>
+            )}
+
+            {enabled && hasElectron && isAuthorized && isBrokerBridgeSupported && (
+              <div className="pt-1.5 space-y-1 border-t border-slate-200/70 dark:border-slate-800/70">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                    {isToolsLoading
+                      ? `正在发现 ${desc.label} 工具...`
+                      : tools.length > 0
+                        ? `已挂载 ${tools.length} 个 MCP 工具（${desc.toolsLabel}）`
+                        : `已就绪（对话时自动挂载 ${desc.label} 工具）`}
+                  </span>
+                  {(onRefreshConnectorTools || (desc.id === "ibkrMcp" && onRefreshTools)) && (
+                    <button
+                      type="button"
+                      disabled={isToolsLoading}
+                      onClick={handleRefresh}
+                      className="text-[10px] text-cyan-600 hover:text-cyan-700 dark:text-cyan-400 dark:hover:text-cyan-300 disabled:opacity-50 cursor-pointer shrink-0"
+                    >
+                      {isToolsLoading ? "刷新中" : "刷新工具"}
+                    </button>
+                  )}
+                </div>
+                {tools.length > 0 && (
+                  <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400 leading-relaxed max-h-20 overflow-y-auto break-words">
+                    {tools
+                      .slice(0, 12)
+                      .map((tool) => tool.name)
+                      .join(" · ")}
+                    {tools.length > 12 ? ` · +${tools.length - 12}` : ""}
+                  </p>
+                )}
+              </div>
             )}
           </div>
-        )}
+        );
+      })}
 
-        {errorMessage && (
+      {errorMessage && (
+        <div className="px-3.5 py-2">
           <p className="text-[10px] text-rose-600 dark:text-rose-400 leading-snug">
             {errorMessage}
           </p>
-        )}
-      </div>
+        </div>
+      )}
 
       <div className="px-3.5 py-3 space-y-2">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-1.5 flex-wrap">
+              <BrokerIcon broker="moomoo" size={16} />
               <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                 Moomoo CLI
               </span>
@@ -243,7 +368,7 @@ export function ConnectorMenuPopover({
               ) : null}
             </div>
             <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-relaxed">
-              只读行情与期权研究 CLI（批量快照、IV Rank/HV、期权链与 Greeks；严禁下单）
+              行情、期权研究与交易 CLI（批量快照、期权链、账户与实时/模拟下单）
             </p>
           </div>
 

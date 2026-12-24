@@ -4,6 +4,7 @@ const {
   isOrderPlacementTool,
   isPermittedMcpTool,
   isReadOnlyMcpTool,
+  isSafeReadOnlySnapshotTool,
   maskAccountId,
   selectAccountId,
   validateToolArgsAgainstAllowlist,
@@ -87,6 +88,9 @@ function createIbMcpRpcClient({
   fetchWithTimeout,
   getValidAccessToken,
   minRpcTimeoutSec = DEFAULT_HTTP_TIMEOUT_SEC,
+  providerLabel = "IBKR",
+  defaultEndpoint = DEFAULT_MCP_ENDPOINT,
+  policyMode = "ibkr_staging",
 }) {
   let toolCatalogCache = null; // { endpoint, sessionId, rawTools, permittedTools, readOnlyTools, blockedTools, selectedAccountId, expiresAtMs }
   let rpcCallSeq = 100;
@@ -120,13 +124,13 @@ function createIbMcpRpcClient({
     );
 
     if (res.status === 401) {
-      const err = new Error("IBKR MCP 授权已失效 (401)，请重新授权。");
+      const err = new Error(`${providerLabel} MCP 授权已失效 (401)，请重新授权。`);
       err.code = "MCP_AUTH_REQUIRED";
       throw err;
     }
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`IBKR MCP HTTP ${res.status}: ${errText.slice(0, 300)}`);
+      throw new Error(`${providerLabel} MCP HTTP ${res.status}: ${errText.slice(0, 300)}`);
     }
 
     const nextSessionId = res.headers?.get?.("mcp-session-id") || sessionId || null;
@@ -137,7 +141,7 @@ function createIbMcpRpcClient({
     const text = await res.text();
     const rpc = parseSseOrJson(text, contentType);
     if (rpc?.error) {
-      throw new Error(`IBKR MCP error ${rpc.error.code ?? ""}: ${rpc.error.message ?? "Unknown"}`);
+      throw new Error(`${providerLabel} MCP error ${rpc.error.code ?? ""}: ${rpc.error.message ?? "Unknown"}`);
     }
     return { sessionId: nextSessionId, data: rpc?.result ?? rpc };
   }
@@ -244,8 +248,9 @@ function createIbMcpRpcClient({
     let selectedAccountId = null;
 
     if (allowlistConfigured) {
+      const readOnlyAccountTools = rawTools.filter((t) => isSafeReadOnlySnapshotTool(t));
       const accountsTools = findToolsByKeywords(
-        rawTools,
+        readOnlyAccountTools,
         [/(?:^|[_\s-])accounts?(?:$|[_\s-])/, /subaccounts/],
         [...NON_SNAPSHOT_EXCLUDE, /summary/, /ledger/, /position/, /holding/],
       );
@@ -269,7 +274,9 @@ function createIbMcpRpcClient({
         }
       }
       if (!selectedAccountId) {
-        const err = new Error("Configured Account Allowlist could not be verified from IBKR MCP accounts.");
+        const err = new Error(
+          `Configured Account Allowlist could not be verified from ${providerLabel} MCP accounts.`,
+        );
         err.code = "ALLOWLIST_REJECTED";
         throw err;
       }
@@ -288,7 +295,7 @@ function createIbMcpRpcClient({
         };
         readOnlyTools.push(item);
         permittedTools.push(item);
-      } else if (isOrderPlacementTool(tool)) {
+      } else if (isOrderPlacementTool(tool, policyMode)) {
         permittedTools.push({
           name: tool.name,
           description: tool.description || "",
@@ -315,7 +322,7 @@ function createIbMcpRpcClient({
   }
 
   async function listBridgeTools(settings = {}, { forceRefresh = false, allowOrders = false } = {}) {
-    const endpoint = assertSafeWebUrl(settings.mcpEndpoint || DEFAULT_MCP_ENDPOINT, "MCP endpoint");
+    const endpoint = assertSafeWebUrl(settings.mcpEndpoint || defaultEndpoint, "MCP endpoint");
     const { host, port } = parseEndpointHostPort(endpoint);
     const timeoutSec = settings.timeoutSec;
     const nowIso = new Date().toISOString();
@@ -395,11 +402,14 @@ function createIbMcpRpcClient({
   ) {
     const cleanName = String(toolName || "").trim();
     const shouldAllowOrders = Boolean(allowOrders || settings.allowOrders);
-    if (!cleanName || !isPermittedMcpTool({ name: cleanName }, { allowOrders: shouldAllowOrders })) {
+    if (
+      !cleanName ||
+      !isPermittedMcpTool({ name: cleanName }, { allowOrders: shouldAllowOrders, policyMode })
+    ) {
       const err = new Error(
         shouldAllowOrders
-          ? `Blocked non-permitted IBKR MCP tool '${cleanName || "unknown"}': Inversion permits read-only and order execution tools only.`
-          : `Blocked non-read-only IBKR MCP tool '${cleanName || "unknown"}': Inversion enforces strict read-only access.`,
+          ? `Blocked non-permitted ${providerLabel} MCP tool '${cleanName || "unknown"}': Inversion permits read-only and order execution tools only.`
+          : `Blocked non-read-only ${providerLabel} MCP tool '${cleanName || "unknown"}': Inversion enforces strict read-only access.`,
       );
       err.code = "READ_ONLY_POLICY_VIOLATION";
       throw err;
@@ -408,7 +418,7 @@ function createIbMcpRpcClient({
     const normalizedArgs = args && typeof args === "object" && !Array.isArray(args) ? args : {};
     validateToolArgsAgainstAllowlist(normalizedArgs, settings.accountAllowlist);
 
-    const endpoint = assertSafeWebUrl(settings.mcpEndpoint || DEFAULT_MCP_ENDPOINT, "MCP endpoint");
+    const endpoint = assertSafeWebUrl(settings.mcpEndpoint || defaultEndpoint, "MCP endpoint");
     const timeoutSec = settings.timeoutSec;
     const auth = await getValidAccessToken(endpoint, timeoutSec);
 
@@ -421,15 +431,15 @@ function createIbMcpRpcClient({
       toolDef = catalog.rawTools.find((t) => t?.name === cleanName) || null;
     }
 
-    if (toolDef && !isPermittedMcpTool(toolDef, { allowOrders: shouldAllowOrders })) {
+    if (toolDef && !isPermittedMcpTool(toolDef, { allowOrders: shouldAllowOrders, policyMode })) {
       const err = new Error(
-        `Blocked IBKR MCP tool '${cleanName}': tool metadata indicates disallowed capability.`,
+        `Blocked ${providerLabel} MCP tool '${cleanName}': tool metadata indicates disallowed capability.`,
       );
       err.code = "READ_ONLY_POLICY_VIOLATION";
       throw err;
     }
     if (!toolDef) {
-      throw new Error(`IBKR MCP tool '${cleanName}' is not available in discovered server tools.`);
+      throw new Error(`${providerLabel} MCP tool '${cleanName}' is not available in discovered server tools.`);
     }
 
     let rawResult;
@@ -452,8 +462,8 @@ function createIbMcpRpcClient({
       // Retry once on stale upstream MCP session
       if (/session|404|410|expired/i.test(error?.message || "")) {
         toolCatalogCache = null;
-        // Staging may have succeeded upstream before an error reached the client.
-        if (isAgentOrderReviewTool(cleanName) || signal?.aborted) throw error;
+        // Staging/order execution may have succeeded upstream before an error reached the client.
+        if (isAgentOrderReviewTool(cleanName, policyMode) || signal?.aborted) throw error;
         const freshAuth = await getValidAccessToken(endpoint, timeoutSec);
         const freshCatalog = await resolveSessionAndTools(endpoint, freshAuth.accessToken, settings, {
           forceRefresh: true,

@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router";
 import type { Route } from "./+types/settings";
 import { Sidebar } from "~/components/sidebar";
 import { DataDirectoryCard } from "~/components/settings/data-directory-card";
+import { BrokerMcpSettingsCard } from "~/components/settings/broker-mcp-settings-card";
 import { IbkrSettingsCard } from "~/components/settings/ibkr-settings-card";
 import { IntegrationSettingsCard } from "~/components/settings/integration-settings-card";
 import { SettingsHeader } from "~/components/settings/settings-header";
@@ -75,7 +76,13 @@ export default function SettingsPage({ loaderData }: Route.ComponentProps) {
             {activeTab === "appearance" && <ThemeSettingsCard />}
             {activeTab === "credentials" && <IntegrationSettingsCard />}
             {activeTab === "workspace" && <DataDirectoryCard initialHealth={directoryHealth} />}
-            {activeTab === "connectors" && <IbkrSettingsCard />}
+            {activeTab === "connectors" && (
+              <>
+                <IbkrSettingsCard />
+                <BrokerMcpSettingsCard brokerId="longbridge" />
+                <BrokerMcpSettingsCard brokerId="robinhood" />
+              </>
+            )}
           </div>
         </div>
       </main>

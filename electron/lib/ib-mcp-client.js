@@ -31,6 +31,15 @@ function createIbMcpClient({
   minOAuthTimeoutSec,
   minRpcTimeoutSec,
   retryDelayMs,
+  providerId = "ibkr",
+  providerLabel = "IBKR",
+  defaultEndpoint = DEFAULT_MCP_ENDPOINT,
+  defaultScope,
+  policyMode = "ibkr_staging",
+  readAuth = () => settingsStore.readIbMcpAuth(),
+  saveAuth = (payload) => settingsStore.saveIbMcpAuth(payload),
+  clearAuth = () => settingsStore.clearIbMcpAuth(),
+  publicAuth = () => settingsStore.publicIbMcpAuth(),
 }) {
   const fetchWithTimeout = createFetchWithTimeout(fetchImpl);
   let cleanupBridgeAndCache = () => {};
@@ -42,6 +51,13 @@ function createIbMcpClient({
     createHttpServer,
     appendLog,
     onBeforeDisconnect: () => cleanupBridgeAndCache(),
+    providerId,
+    providerLabel,
+    defaultEndpoint,
+    ...(defaultScope !== undefined ? { defaultScope } : {}),
+    readAuth,
+    saveAuth,
+    clearAuth,
     ...(minOAuthTimeoutSec !== undefined ? { minOAuthTimeoutSec } : {}),
     ...(retryDelayMs !== undefined ? { retryDelayMs } : {}),
   });
@@ -49,6 +65,9 @@ function createIbMcpClient({
   const rpcClient = createIbMcpRpcClient({
     fetchWithTimeout,
     getValidAccessToken: oauth.getValidAccessToken,
+    providerLabel,
+    defaultEndpoint,
+    policyMode,
     ...(minRpcTimeoutSec !== undefined ? { minRpcTimeoutSec } : {}),
   });
 
@@ -58,6 +77,9 @@ function createIbMcpClient({
     openSessionAndListTools: rpcClient.openSessionAndListTools,
     callTool: rpcClient.callTool,
     appendLog,
+    providerLabel,
+    defaultEndpoint,
+    saveAuth,
   });
 
   const bridgeServer = createIbMcpBridgeServer({
@@ -65,6 +87,9 @@ function createIbMcpClient({
     listBridgeTools: rpcClient.listBridgeTools,
     callPermittedTool: rpcClient.callPermittedTool,
     appendLog,
+    providerId,
+    providerLabel,
+    policyMode,
   });
 
   cleanupBridgeAndCache = () => {
@@ -91,7 +116,7 @@ function createIbMcpClient({
     discoverOAuthMetadata: oauth.discoverOAuthMetadata,
     ensureMcpBridge: bridgeServer.ensureMcpBridge,
     openMcpBridgeTurn: bridgeServer.openMcpBridgeTurn,
-    getAuthStatus: () => settingsStore.publicIbMcpAuth(),
+    getAuthStatus: () => publicAuth(),
     listBridgeTools: rpcClient.listBridgeTools,
     listReadOnlyTools: rpcClient.listReadOnlyTools,
     run: snapshotRunner.run,

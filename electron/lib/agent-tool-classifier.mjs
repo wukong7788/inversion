@@ -3,7 +3,7 @@
  * and `other` providers for both Electron auditing and React Router dev/SSR/client bundles.
  */
 
-/** @typedef {"ibkr_mcp"|"moomoo_cli"|"other"} ToolProviderKind */
+/** @typedef {"ibkr_mcp"|"longbridge_mcp"|"robinhood_mcp"|"moomoo_cli"|"other"} ToolProviderKind */
 
 const SHELL_TOOL_NAMES = new Set([
   "run_command",
@@ -16,13 +16,16 @@ const SHELL_TOOL_NAMES = new Set([
 ]);
 
 const GROUPED_MOOMOO_SUBCOMMANDS = new Set([
+  "account",
   "option",
+  "order",
   "auth",
   "config",
   "quote",
   "market",
   "scanner",
   "screener",
+  "sim",
   "watchlist",
 ]);
 
@@ -174,9 +177,24 @@ export function classifyToolCall(toolCall) {
   const rawSkillId = String(toolCall?.skillId || "unknown").trim() || "unknown";
   const rawActionId = String(toolCall?.actionId || rawSkillId).trim() || rawSkillId;
 
-  if (rawSkillId.toLowerCase().startsWith("ibkr")) {
+  const lowerSkill = rawSkillId.toLowerCase();
+  if (lowerSkill.startsWith("ibkr")) {
     return {
       provider: "ibkr_mcp",
+      displaySkillId: rawSkillId,
+      displayActionId: rawActionId,
+    };
+  }
+  if (lowerSkill.startsWith("longbridge")) {
+    return {
+      provider: "longbridge_mcp",
+      displaySkillId: rawSkillId,
+      displayActionId: rawActionId,
+    };
+  }
+  if (lowerSkill.startsWith("robinhood")) {
+    return {
+      provider: "robinhood_mcp",
       displaySkillId: rawSkillId,
       displayActionId: rawActionId,
     };

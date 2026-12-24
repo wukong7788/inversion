@@ -61,6 +61,20 @@ contextBridge.exposeInMainWorld("electronAPI", {
     loginMoomooCli: () => ipcRenderer.invoke("ib:loginMoomooCli"),
   },
 
+  /** Multi-broker remote OAuth MCP connector IPC (IBKR / Longbridge / Robinhood) */
+  brokerMcp: {
+    list: () => ipcRenderer.invoke("brokerMcp:list"),
+    getSettings: (brokerId) => ipcRenderer.invoke("brokerMcp:getSettings", brokerId),
+    saveSettings: (brokerId, settings) =>
+      ipcRenderer.invoke("brokerMcp:saveSettings", { brokerId, settings }),
+    getAuthStatus: (brokerId) => ipcRenderer.invoke("brokerMcp:getAuthStatus", brokerId),
+    authorize: (brokerId) => ipcRenderer.invoke("brokerMcp:authorize", brokerId),
+    disconnect: (brokerId) => ipcRenderer.invoke("brokerMcp:disconnect", brokerId),
+    testConnection: (brokerId) => ipcRenderer.invoke("brokerMcp:testConnection", brokerId),
+    listTools: (brokerId, options) =>
+      ipcRenderer.invoke("brokerMcp:listTools", { brokerId, ...(options || {}) }),
+  },
+
   /** Research Data Directory settings and inspection */
   dataDir: {
     getInfo: () => ipcRenderer.invoke("data-dir:get-info"),

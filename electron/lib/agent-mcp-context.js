@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { readConnectorSettings } = require("./agent-config");
+const { getBrokerMcpConfig, listBrokerMcpConfigs } = require("./broker-mcp-registry");
 const { isAgentOrderReviewTool, isReadOnlyMcpTool } = require("./ib-mcp-policy");
 
 const DEFAULT_IB_MCP_ENDPOINT = "https://api.ibkr.com/v1/api/mcp-public";
@@ -209,97 +210,307 @@ async function buildIbkrMcpPromptContext({
   }
 }
 
+function formatBrokerMcpSnapshotContext(brokerConfig, authStatus, endpoint, options = {}) {
+  const mcpTools = Array.isArray(options.mcpTools) ? options.mcpTools : [];
+  const bridgeAttached = Boolean(options.bridgeAttached);
+  const stageOrder = bridgeAttached && options.stageOrder === true;
+  const cli = options.cli ?? "agy";
+  const lines = [
+    `[Connected Tool Context: ${brokerConfig.displayName}]`,
+    `Endpoint: ${endpoint}`,
+    `Account: ${authStatus?.maskedAccountId || "OAUTH"}`,
+  ];
+  if (bridgeAttached) {
+    lines.push(
+      cli === "codex"
+        ? `Live MCP Server: use the native Inversion ${brokerConfig.displayName} tools (${brokerConfig.serverName}) to query market data, holdings, and place/manage orders.`
+        : `Live MCP Server: ServerName="${brokerConfig.serverName}" (loopback proxy). Use call_mcp_tool(ServerName="${brokerConfig.serverName}", ToolName=..., Arguments=...) to query quotes, holdings, and place/manage orders.`,
+    );
+  }
+  if (mcpTools.length > 0) {
+    lines.push(`MCP Tools Available (${mcpTools.length}):`);
+    const grouped = new Map();
+    for (const t of mcpTools) {
+      const cat = t.category || "other";
+      if (!grouped.has(cat)) grouped.set(cat, []);
+      grouped.get(cat).push(t);
+    }
+    for (const [cat, items] of grouped.entries()) {
+      const label = TOOL_CATEGORY_LABELS[cat] || cat;
+      const summary = items
+        .slice(0, 30)
+        .map((item) =>
+          item.description ? `${item.name} (${item.description.slice(0, 50)})` : item.name,
+        )
+        .join("; ");
+      lines.push(`- ${label}: ${summary}${items.length > 30 ? ` (+${items.length - 30} more)` : ""}`);
+    }
+  }
+  lines.push(
+    stageOrder
+      ? brokerConfig.orderNotice
+      : `Order Review Policy: ${brokerConfig.displayName} access is read-only for this request.`,
+  );
+  lines.push("[/Connected Tool Context]");
+  return lines.join("\n");
+}
+
+async function buildBrokerMcpPromptContext({
+  brokerId,
+  brokerMcpManager,
+  ibManager,
+  settingsStore,
+  appendLog = () => {},
+  bridgeAttached = false,
+  stageOrder = false,
+  cli = "agy",
+}) {
+  const config = getBrokerMcpConfig(brokerId);
+  if (!config) return "";
+  if (config.id === "ibkr") {
+    return buildIbkrMcpPromptContext({
+      ibManager,
+      settingsStore,
+      appendLog,
+      bridgeAttached,
+      stageOrder,
+      cli,
+    });
+  }
+  const settings = settingsStore?.readBrokerMcpSettings
+    ? settingsStore.readBrokerMcpSettings(config.id)
+    : { mcpEndpoint: config.defaultEndpoint, timeoutSec: 20 };
+  const endpoint = settings.mcpEndpoint || config.defaultEndpoint;
+  if (!brokerMcpManager) {
+    return `[Connected Tool Context: ${config.displayName}]\nStatus: enabled, but broker MCP manager is unavailable in this runtime.\n[/Connected Tool Context]`;
+  }
+  const authStatus = await brokerMcpManager.getAuthStatus(config.id).catch(() => null);
+  if (!authStatus?.connected) {
+    const reason = authStatus?.expired ? "OAuth authorization expired" : "OAuth not authorized";
+    return `[Connected Tool Context: ${config.displayName}]\nStatus: enabled (${endpoint}), ${reason}. Instruct the user to authorize ${config.displayName} in Settings or Connectors before relying on live account/order tools.\n[/Connected Tool Context]`;
+  }
+
+  let toolsDeadlineHandle = null;
+  let mcpTools = [];
+  try {
+    const rawToolsPromise = brokerMcpManager
+      .listTools(config.id, { allowOrders: Boolean(bridgeAttached && stageOrder) })
+      .catch(() => null);
+    const toolsResult = await Promise.race([
+      rawToolsPromise,
+      new Promise((resolve) => {
+        toolsDeadlineHandle = setTimeout(() => resolve(null), 150);
+      }),
+    ]);
+    if (toolsResult?.ok && Array.isArray(toolsResult.tools)) {
+      mcpTools = toolsResult.tools.filter(
+        (tool) =>
+          isReadOnlyMcpTool(tool) ||
+          (bridgeAttached &&
+            stageOrder &&
+            isAgentOrderReviewTool(tool, config.orderPolicyMode)),
+      );
+    }
+  } catch (error) {
+    appendLog(`[agent] ${config.displayName} tool preview error: ${error.message}`);
+  } finally {
+    if (toolsDeadlineHandle) clearTimeout(toolsDeadlineHandle);
+  }
+
+  return formatBrokerMcpSnapshotContext(config, authStatus, endpoint, {
+    mcpTools,
+    bridgeAttached,
+    stageOrder,
+    cli,
+  });
+}
+
 /**
- * Manages staging and cleanup of the local IBKR MCP plugin directory passed to Agy via `--add-dir`.
+ * Manages staging and cleanup of local broker MCP plugin directories passed to Agy via `--add-dir`.
  */
 function createIbkrMcpBridgeWorkspace({
   mcpBridgeRootDir,
   ibManager,
+  brokerMcpManager = null,
   settingsStore,
   appendLog = () => {},
 }) {
-  let generation = 0;
-  const active = new Set();
+  const generations = new Map();
+  const active = new Map(); // release -> Set<brokerId>
+
+  function getBrokerGen(brokerId) {
+    return generations.get(brokerId) || 0;
+  }
 
   function removeWorkspace(dir) {
     try {
       fs.rmSync(dir, { recursive: true, force: true });
     } catch (error) {
-      appendLog(`[agent] Failed to clean IBKR MCP workspace: ${error.message}`);
+      appendLog(`[agent] Failed to clean MCP bridge workspace: ${error.message}`);
+    }
+  }
+
+  function clearBrokerMcpBridgeWorkspace(brokerId = null) {
+    if (!brokerId) {
+      for (const config of listBrokerMcpConfigs()) {
+        generations.set(config.id, getBrokerGen(config.id) + 1);
+      }
+      for (const release of [...active.keys()]) release();
+      for (const config of listBrokerMcpConfigs()) {
+        removeWorkspace(path.join(mcpBridgeRootDir, ".agents", "plugins", config.serverName));
+      }
+      return;
+    }
+    generations.set(brokerId, getBrokerGen(brokerId) + 1);
+    for (const [release, brokerIds] of [...active.entries()]) {
+      if (brokerIds.has(brokerId)) {
+        release();
+      }
+    }
+    const config = getBrokerMcpConfig(brokerId);
+    if (config) {
+      removeWorkspace(path.join(mcpBridgeRootDir, ".agents", "plugins", config.serverName));
     }
   }
 
   function clearIbkrMcpBridgeWorkspace() {
-    generation += 1;
-    for (const release of active) release();
-    removeWorkspace(path.join(mcpBridgeRootDir, ".agents", "plugins", "ibkr"));
+    clearBrokerMcpBridgeWorkspace();
   }
 
-  async function prepareIbkrMcpTurn({ cli, stageOrder }) {
-    const currentGeneration = generation;
-    let bridge;
-    let workspace;
+  async function openBridgeForBroker(config, stageOrder) {
+    if (config.id === "ibkr") {
+      if (typeof ibManager?.openMcpBridgeTurn !== "function") return null;
+      const authStatus = await ibManager.getMcpAuthStatus?.();
+      if (!authStatus?.connected) return null;
+      return await ibManager.openMcpBridgeTurn(() => settingsStore?.readIbSettings?.() ?? {}, {
+        stageOrder,
+      });
+    }
+    if (typeof brokerMcpManager?.openMcpBridgeTurn !== "function") return null;
+    const authStatus = await brokerMcpManager.getAuthStatus?.(config.id);
+    if (!authStatus?.connected) return null;
+    return await brokerMcpManager.openMcpBridgeTurn(
+      config.id,
+      () => settingsStore?.readBrokerMcpSettings?.(config.id) ?? {},
+      { stageOrder },
+    );
+  }
+
+  async function prepareBrokerMcpTurns({ enabledMap = {}, cli, stageOrder }) {
+    const enabledConfigs = listBrokerMcpConfigs().filter((cfg) => Boolean(enabledMap[cfg.connectorId]));
+    if (enabledConfigs.length === 0) return null;
+
+    const startGens = new Map(enabledConfigs.map((cfg) => [cfg.id, getBrokerGen(cfg.id)]));
+    const openedBridges = [];
+    let workspace = null;
     function release() {
       if (!active.delete(release)) return;
-      bridge?.release?.();
+      for (const entry of openedBridges) {
+        entry.bridge?.release?.();
+      }
       if (workspace) removeWorkspace(workspace);
     }
 
     try {
-      if (typeof ibManager?.openMcpBridgeTurn !== "function") return null;
-      const authStatus = await ibManager.getMcpAuthStatus?.();
-      if (!authStatus?.connected || currentGeneration !== generation) return null;
-      bridge = await ibManager.openMcpBridgeTurn(() => settingsStore?.readIbSettings?.() ?? {}, {
-        stageOrder,
-      });
-      if (!bridge?.url || currentGeneration !== generation) {
-        bridge?.release?.();
-        return null;
+      const settled = await Promise.allSettled(
+        enabledConfigs.map(async (config) => ({
+          config,
+          bridge: await openBridgeForBroker(config, stageOrder),
+        })),
+      );
+
+      for (const item of settled) {
+        if (item.status === "rejected") {
+          appendLog(`[agent] Failed to open broker MCP bridge turn: ${item.reason?.message || item.reason}`);
+          continue;
+        }
+        const { config, bridge } = item.value;
+        if (!bridge?.url) continue;
+        if (startGens.get(config.id) !== getBrokerGen(config.id)) {
+          bridge?.release?.();
+          continue;
+        }
+        openedBridges.push({ config, bridge });
       }
-      active.add(release);
+
+      if (openedBridges.length === 0) return null;
+
+      active.set(release, new Set(openedBridges.map(({ config }) => config.id)));
       const isActive = () => active.has(release);
-      if (cli === "codex") return { url: bridge.url, release, isActive };
+      const bridgesById = Object.fromEntries(
+        openedBridges.map(({ config, bridge }) => [config.id, bridge]),
+      );
+
+      if (cli === "codex") {
+        const mcpServers = openedBridges.map(({ config, bridge }) => ({
+          id: config.id,
+          serverName: config.serverName,
+          managedCodexServer: config.managedCodexServer,
+          displayName: config.displayName,
+          url: bridge.url,
+        }));
+        return {
+          mcpServers,
+          ibkrMcpUrl: bridgesById.ibkr?.url,
+          bridgesById,
+          release,
+          isActive,
+        };
+      }
 
       fs.mkdirSync(mcpBridgeRootDir, { recursive: true, mode: 0o700 });
       workspace = fs.mkdtempSync(path.join(mcpBridgeRootDir, "turn-"));
-      const pluginDir = path.join(workspace, ".agents", "plugins", "ibkr");
-      fs.mkdirSync(pluginDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(pluginDir, "plugin.json"),
-        JSON.stringify({ name: "ibkr" }, null, 2),
-        { encoding: "utf8", mode: 0o600 },
-      );
-      fs.writeFileSync(
-        path.join(pluginDir, "mcp_config.json"),
-        JSON.stringify(
-          {
-            mcpServers: {
-              ibkr: {
-                url: bridge.url,
-              },
-              readonly: {
-                url: bridge.url,
-              },
-              ibkr_readonly: {
-                url: bridge.url,
-              },
-            },
-          },
-          null,
-          2,
-        ),
-        { encoding: "utf8", mode: 0o600 },
-      );
-      return { workspace, release, isActive };
+      for (const { config, bridge } of openedBridges) {
+        const pluginDir = path.join(workspace, ".agents", "plugins", config.serverName);
+        fs.mkdirSync(pluginDir, { recursive: true });
+        fs.writeFileSync(
+          path.join(pluginDir, "plugin.json"),
+          JSON.stringify({ name: config.serverName }, null, 2),
+          { encoding: "utf8", mode: 0o600 },
+        );
+        const mcpServersPayload =
+          config.id === "ibkr"
+            ? {
+                ibkr: { url: bridge.url },
+                readonly: { url: bridge.url },
+                ibkr_readonly: { url: bridge.url },
+              }
+            : {
+                [config.serverName]: { url: bridge.url },
+              };
+        fs.writeFileSync(
+          path.join(pluginDir, "mcp_config.json"),
+          JSON.stringify({ mcpServers: mcpServersPayload }, null, 2),
+          { encoding: "utf8", mode: 0o600 },
+        );
+      }
+      return { workspace, bridgesById, release, isActive };
     } catch (error) {
       release();
-      appendLog(`[agent] Failed to prepare IBKR MCP bridge workspace: ${error.message}`);
+      appendLog(`[agent] Failed to prepare broker MCP bridge workspace: ${error.message}`);
       return null;
     }
   }
 
+  async function prepareIbkrMcpTurn({ cli, stageOrder }) {
+    const prepared = await prepareBrokerMcpTurns({
+      enabledMap: { ibkrMcp: true },
+      cli,
+      stageOrder,
+    });
+    if (!prepared) return null;
+    return {
+      workspace: prepared.workspace,
+      url: prepared.ibkrMcpUrl,
+      release: prepared.release,
+      isActive: prepared.isActive,
+    };
+  }
+
   return {
+    clearBrokerMcpBridgeWorkspace,
     clearIbkrMcpBridgeWorkspace,
+    prepareBrokerMcpTurns,
     prepareIbkrMcpTurn,
   };
 }
@@ -308,27 +519,56 @@ async function buildConnectorsPayload({
   connectorsPath,
   settingsStore,
   ibManager,
+  brokerMcpManager = null,
   appendLog = () => {},
 }) {
   const stored = readConnectorSettings(connectorsPath, appendLog);
   const ibSettings = settingsStore?.readIbSettings ? settingsStore.readIbSettings() : {};
-  const endpoint = ibSettings.mcpEndpoint || DEFAULT_IB_MCP_ENDPOINT;
-  const auth = ibManager?.getMcpAuthStatus ? await ibManager.getMcpAuthStatus() : null;
-  return {
+  const ibEndpoint = ibSettings.mcpEndpoint || DEFAULT_IB_MCP_ENDPOINT;
+  const ibAuth = ibManager?.getMcpAuthStatus ? await ibManager.getMcpAuthStatus() : null;
+
+  const payload = {
     ibkrMcp: {
       id: "ibkrMcp",
+      brokerId: "ibkr",
       name: "IBKR MCP",
       enabled: Boolean(stored.ibkrMcp),
-      endpoint,
-      auth,
+      endpoint: ibEndpoint,
+      endpointPresets: getBrokerMcpConfig("ibkr")?.endpointPresets || [],
+      auth: ibAuth,
     },
   };
+
+  for (const config of listBrokerMcpConfigs()) {
+    if (config.id === "ibkr") continue;
+    const settings = settingsStore?.readBrokerMcpSettings
+      ? settingsStore.readBrokerMcpSettings(config.id)
+      : { mcpEndpoint: config.defaultEndpoint };
+    const auth = brokerMcpManager?.getAuthStatus
+      ? await brokerMcpManager.getAuthStatus(config.id).catch(() => null)
+      : settingsStore?.publicBrokerMcpAuth
+        ? await settingsStore.publicBrokerMcpAuth(config.id).catch(() => null)
+        : null;
+    payload[config.connectorId] = {
+      id: config.connectorId,
+      brokerId: config.id,
+      name: config.displayName,
+      enabled: Boolean(stored[config.connectorId]),
+      endpoint: settings.mcpEndpoint || config.defaultEndpoint,
+      endpointPresets: config.endpointPresets,
+      auth,
+    };
+  }
+
+  return payload;
 }
 
 module.exports = {
   DEFAULT_IB_MCP_ENDPOINT,
+  buildBrokerMcpPromptContext,
   buildConnectorsPayload,
   buildIbkrMcpPromptContext,
   createIbkrMcpBridgeWorkspace,
+  formatBrokerMcpSnapshotContext,
   formatIbkrMcpSnapshotContext,
 };

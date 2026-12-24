@@ -160,20 +160,26 @@ function writeSystemPromptSettings(promptPath, nextPrompt) {
 function readConnectorSettings(connectorsPath, appendLog = () => {}) {
   try {
     if (!fs.existsSync(connectorsPath)) {
-      return { ibkrMcp: false };
+      return { ibkrMcp: false, longbridgeMcp: false, robinhoodMcp: false };
     }
     const raw = JSON.parse(fs.readFileSync(connectorsPath, "utf8"));
     return {
       ibkrMcp: Boolean(raw?.ibkrMcp),
+      longbridgeMcp: Boolean(raw?.longbridgeMcp),
+      robinhoodMcp: Boolean(raw?.robinhoodMcp),
     };
   } catch (error) {
     appendLog(`[agent] Failed to read connectors config: ${error.message}`);
-    return { ibkrMcp: false };
+    return { ibkrMcp: false, longbridgeMcp: false, robinhoodMcp: false };
   }
 }
 
 function writeConnectorSettings(connectorsPath, nextState) {
-  writeAtomicJson(connectorsPath, { ibkrMcp: Boolean(nextState?.ibkrMcp) });
+  writeAtomicJson(connectorsPath, {
+    ibkrMcp: Boolean(nextState?.ibkrMcp),
+    longbridgeMcp: Boolean(nextState?.longbridgeMcp),
+    robinhoodMcp: Boolean(nextState?.robinhoodMcp),
+  });
 }
 
 const SKILL_METADATA = {
@@ -284,12 +290,12 @@ const SKILL_MANIFESTS = [
   },
   {
     id: "moomoo-options",
-    displayName: "Moomoo Options (Read-Only)",
-    description: "只读 Moomoo CLI 批量查询正股快照、IV Rank/HV、期权链与合约 Greeks/OI（禁止下单）。",
+    displayName: "Moomoo Options & Trading",
+    description: "Moomoo CLI 批量查询正股快照、IV Rank/HV、期权链 Greeks/OI，以及账户查询与受控下单/模拟交易。",
     icon: "🐄",
     examplePrompt: "/moomoo-options 批量扫描星标标的的 IV Rank、HV 与期权链 Greeks/OI",
     actions: [],
-    riskLevel: "read",
+    riskLevel: "trade",
   },
   {
     id: "short-term-options",

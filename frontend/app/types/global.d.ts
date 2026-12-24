@@ -52,6 +52,7 @@ declare global {
   type IbMcpAuthStatus = {
     connected: boolean;
     expired: boolean;
+    endpointMismatch?: boolean;
     endpoint: string;
     scope: string;
     authorizedAt: string | null;
@@ -269,18 +270,65 @@ declare global {
     error: string | null;
   };
 
-  type AgentConnectorId = "ibkrMcp";
+  type BrokerMcpId = "ibkr" | "longbridge" | "robinhood";
+
+  type AgentConnectorId = "ibkrMcp" | "longbridgeMcp" | "robinhoodMcp";
+
+  type BrokerMcpEndpointPreset = {
+    id: string;
+    label: string;
+    endpoint: string;
+  };
 
   type AgentConnectorInfo = {
     id: AgentConnectorId;
+    brokerId?: BrokerMcpId;
     name: string;
     enabled: boolean;
     endpoint: string;
+    endpointPresets?: BrokerMcpEndpointPreset[];
     auth: IbMcpAuthStatus | null;
   };
 
   type AgentConnectorsState = {
     ibkrMcp: AgentConnectorInfo;
+    longbridgeMcp?: AgentConnectorInfo;
+    robinhoodMcp?: AgentConnectorInfo;
+  };
+
+  type BrokerMcpSettings = {
+    mcpEndpoint: string;
+    timeoutSec: number;
+    accountAllowlist?: string;
+  };
+
+  type BrokerMcpStatusEntry = {
+    id: BrokerMcpId;
+    connectorId: AgentConnectorId;
+    displayName: string;
+    defaultEndpoint: string;
+    endpointPresets: BrokerMcpEndpointPreset[];
+    settings: BrokerMcpSettings;
+    auth: IbMcpAuthStatus;
+  };
+
+  type BrokerMcpAPI = {
+    list(): Promise<BrokerMcpStatusEntry[]>;
+    getSettings(brokerId: BrokerMcpId): Promise<BrokerMcpSettings>;
+    saveSettings(
+      brokerId: BrokerMcpId,
+      settings: Partial<BrokerMcpSettings>,
+    ): Promise<BrokerMcpSettings>;
+    getAuthStatus(brokerId: BrokerMcpId): Promise<IbMcpAuthStatus>;
+    authorize(
+      brokerId: BrokerMcpId,
+    ): Promise<{ ok: boolean; auth?: IbMcpAuthStatus; error?: string }>;
+    disconnect(brokerId: BrokerMcpId): Promise<{ ok: boolean; auth?: IbMcpAuthStatus }>;
+    testConnection(brokerId: BrokerMcpId): Promise<IbStatusResult>;
+    listTools(
+      brokerId: BrokerMcpId,
+      options?: { forceRefresh?: boolean; allowOrders?: boolean },
+    ): Promise<IbMcpToolsResult>;
   };
 
   type AgyUpdateStatusInfo = {
@@ -341,7 +389,7 @@ declare global {
     projectId?: string | null;
   };
 
-  type ToolProviderKind = "ibkr_mcp" | "moomoo_cli" | "other";
+  type ToolProviderKind = "ibkr_mcp" | "longbridge_mcp" | "robinhood_mcp" | "moomoo_cli" | "other";
 
   type ConversationToolCallInspection = {
     callId: string | null;
@@ -503,7 +551,7 @@ declare global {
         cli?: AgentCli;
         effort?: string;
         model?: string;
-        connectors?: { ibkrMcp?: boolean };
+        connectors?: { ibkrMcp?: boolean; longbridgeMcp?: boolean; robinhoodMcp?: boolean };
         stageOrder?: boolean;
       },
     ): Promise<{ runId: string } | { cancelled: true; runId?: string }>;
@@ -554,6 +602,7 @@ declare global {
     getIntegrationSettings(): Promise<unknown>;
     saveIntegrationSettings(payload: IntegrationSettingsSavePayload): Promise<unknown>;
     ib: IbAPI;
+    brokerMcp?: BrokerMcpAPI;
     agent: AgentAPI;
     dataDir: {
       getInfo(): Promise<{

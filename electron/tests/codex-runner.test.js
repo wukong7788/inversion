@@ -34,7 +34,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (id === "moomoo-probe") {
     const { result } = JSON.parse(line);
     assert.equal(result.success, false);
-    assert.match(result.contentItems[0].text, /只读行情/);
+    assert.match(result.contentItems[0].text, /支持范围/);
     notify("item/agentMessage/delta", { delta: " reply" });
     notify("item/completed", { item: { type: "agentMessage", text: "Codex reply", phase: "final_answer" } });
     notify("turn/completed", { turn: { status: "completed" } });
@@ -78,7 +78,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     const item = { type: "mcpToolCall", id: "ibkr-1", server: "inversion_ibkr_1", tool: "get_price_snapshot", arguments: { symbol: "AAPL" } };
     notify("item/started", { item });
     notify("item/completed", { item: { ...item, result: { content: [] }, status: "completed" } });
-    send({ id: "moomoo-probe", method: "item/tool/call", params: { tool: "inversion_moomoo_quote", threadId: "thread-1", callId: "probe", arguments: { command: "order" } } });
+    send({ id: "moomoo-probe", method: "item/tool/call", params: { tool: "inversion_moomoo_quote", threadId: "thread-1", callId: "probe", arguments: { command: "auth" } } });
   }
 });
 `;
@@ -228,7 +228,7 @@ test(
   },
 );
 
-test("Moomoo Codex connector permits market data arguments only", () => {
+test("Moomoo Codex connector permits market data and controlled trading arguments while blocking auth/config", () => {
   assert.deepEqual(
     buildMoomooQuoteArgs({
       command: "option chain",
@@ -268,8 +268,54 @@ test("Moomoo Codex connector permits market data arguments only", () => {
     }),
     ["unusual", "derivatives-activity", "US.NVDA", "--format", "json"],
   );
-  for (const blocked of ["order", "sim", "crypto", "auth", "watchlist"]) {
-    assert.throws(() => buildMoomooQuoteArgs({ command: blocked }), /只读行情/);
+  assert.deepEqual(
+    buildMoomooQuoteArgs({
+      command: "order buy",
+      symbols: ["US.AAPL", "1"],
+      flags: ["--account=12345", "--type=limit", "--price=180", "--execute=ABC"],
+    }),
+    [
+      "order",
+      "buy",
+      "US.AAPL",
+      "1",
+      "--account=12345",
+      "--type=limit",
+      "--price=180",
+      "--execute=ABC",
+      "--format",
+      "json",
+    ],
+  );
+  assert.deepEqual(
+    buildMoomooQuoteArgs({
+      command: "sim order sell",
+      symbols: ["US.NVDA", "2"],
+      flags: ["--account=SIM123", "--market=US", "--type=limit", "--price=150"],
+    }),
+    [
+      "sim",
+      "order",
+      "sell",
+      "US.NVDA",
+      "2",
+      "--account=SIM123",
+      "--market=US",
+      "--type=limit",
+      "--price=150",
+      "--format",
+      "json",
+    ],
+  );
+  assert.deepEqual(
+    buildMoomooQuoteArgs({
+      command: "account funds",
+      flags: ["--account=12345", "--currency=USD"],
+    }),
+    ["account", "funds", "--account=12345", "--currency=USD", "--format", "json"],
+  );
+  for (const blocked of ["auth", "auth login", "config", "crypto", "watchlist"]) {
+    assert.throws(() => buildMoomooQuoteArgs({ command: blocked }), /支持范围/);
   }
   for (const badFlag of ["--token-file=/tmp/token", "--token-file", "--ktype"]) {
     assert.throws(

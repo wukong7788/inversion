@@ -3,7 +3,12 @@ import {
   extractMoomooCliAction as extractSharedMoomooCliAction,
 } from "../../../electron/lib/agent-tool-classifier.mjs";
 
-export type ToolProviderKind = "ibkr_mcp" | "moomoo_cli" | "other";
+export type ToolProviderKind =
+  | "ibkr_mcp"
+  | "longbridge_mcp"
+  | "robinhood_mcp"
+  | "moomoo_cli"
+  | "other";
 
 export interface ClassifiedToolCall {
   provider: ToolProviderKind;
@@ -68,6 +73,10 @@ export function getToolProviderLabel(provider: ToolProviderKind): string {
   switch (provider) {
     case "ibkr_mcp":
       return "IBKR MCP";
+    case "longbridge_mcp":
+      return "Longbridge MCP";
+    case "robinhood_mcp":
+      return "Robinhood MCP";
     case "moomoo_cli":
       return "Moomoo CLI";
     default:

@@ -1,3 +1,4 @@
+import { BrokerIcon } from "~/components/icons/broker-icons";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
 import { StatusBadge } from "./status-badge";
@@ -107,6 +108,7 @@ export function MoomooCliStatusSection({
     <section className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div className="flex flex-wrap items-center gap-3">
+          <BrokerIcon broker="moomoo" size={20} />
           <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Moomoo CLI</span>
           <StatusBadge status={badge.tone} label={badge.shortLabel} />
           {metaParts.length > 0 && (
@@ -116,7 +118,7 @@ export function MoomooCliStatusSection({
           )}
         </div>
         <span className="text-[11px] text-slate-500 dark:text-slate-400">
-          仅用于行情扫描与期权研究，下单/调仓请在 IBKR 完成
+          支持行情扫描、期权研究与 Moomoo 账户/订单交易（实盘需二次确认）
         </span>
       </div>
 

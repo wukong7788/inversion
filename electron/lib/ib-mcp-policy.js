@@ -191,7 +191,117 @@ const PERMITTED_ORDER_TOOL_NAMES = new Set([
 
 const STAGE_ORDER_TOOL = "create_order_instruction";
 
-function isAgentOrderReviewTool(toolOrName) {
+const NON_ORDER_BLOCKED_WORDS = new Set([
+  "transfer",
+  "transfers",
+  "withdraw",
+  "withdrawal",
+  "withdrawals",
+  "deposit",
+  "deposits",
+  "wire",
+  "ach",
+  "bank",
+  "card",
+  "liquidate",
+  "liquidation",
+  "auth",
+  "oauth",
+  "config",
+  "configuration",
+  "setting",
+  "settings",
+  "profile",
+  "credential",
+  "credentials",
+  "password",
+  "secret",
+  "token",
+  "apikey",
+  "webhook",
+  "logout",
+  "reauthenticate",
+  "suppress",
+  "allocate",
+  "rebalance",
+  "tickle",
+  "fund",
+  "funds",
+  "funding",
+  "payout",
+  "kyc",
+  "tax",
+  "beneficiary",
+  "email",
+  "phone",
+  "subscription",
+  "permission",
+  "permissions",
+]);
+
+const NON_ORDER_ENTITY_WORDS = new Set([
+  "account",
+  "accounts",
+  "subaccount",
+  "subaccounts",
+  "user",
+  "users",
+  "profile",
+  "profiles",
+  "key",
+  "keys",
+  "session",
+  "sessions",
+  "wallet",
+  "wallets",
+]);
+
+const ORDER_DOMAIN_WORDS = new Set([
+  "order",
+  "orders",
+  "trade",
+  "trades",
+  "trading",
+  "dca",
+  "grid",
+  "buy",
+  "sell",
+  "whatif",
+  "roll",
+  "exercise",
+]);
+
+/**
+ * Checks whether a tool is an order-workflow tool for brokers whose official MCP servers
+ * enforce confirmation/isolation on the broker side (e.g. Longbridge, Robinhood),
+ * while strictly blocking auth/config mutations and non-order account/fund changes.
+ * @param {string|{ name?: string, description?: string }} toolOrName
+ * @returns {boolean}
+ */
+function isBrokerOrderTool(toolOrName) {
+  const tool = typeof toolOrName === "string" ? { name: toolOrName } : toolOrName;
+  const name = String(tool?.name || "").trim();
+  if (!name) return false;
+  const lowerName = name.toLowerCase();
+  if (PERMITTED_ORDER_TOOL_NAMES.has(lowerName)) return true;
+
+  const tokens = tokenizeMcpToolName(name);
+  if (tokens.length === 0) return false;
+  if (tokens.some((token) => NON_ORDER_BLOCKED_WORDS.has(token))) return false;
+  if (
+    tokens.some((token) => NON_ORDER_ENTITY_WORDS.has(token)) &&
+    tokens.some((token) => MUTATING_TOOL_ACTION_WORDS.has(token))
+  ) {
+    return false;
+  }
+
+  return tokens.some((token) => ORDER_DOMAIN_WORDS.has(token));
+}
+
+function isAgentOrderReviewTool(toolOrName, policyMode = "ibkr_staging") {
+  if (policyMode === "broker_order_tools") {
+    return isBrokerOrderTool(toolOrName);
+  }
   const name = typeof toolOrName === "string" ? toolOrName : toolOrName?.name;
   return PERMITTED_ORDER_TOOL_NAMES.has(name) && name === STAGE_ORDER_TOOL;
 }
@@ -203,16 +313,22 @@ function isAgentOrderReviewTool(toolOrName) {
  * @param {string|{ name?: string, annotations?: { destructiveHint?: boolean } }} toolOrName
  * @returns {boolean}
  */
-function isOrderPlacementTool(toolOrName) {
+function isOrderPlacementTool(toolOrName, policyMode = "ibkr_staging") {
+  if (policyMode === "broker_order_tools") {
+    return isBrokerOrderTool(toolOrName);
+  }
   const tool = typeof toolOrName === "string" ? { name: toolOrName } : toolOrName;
   const name = String(tool?.name || "").trim().toLowerCase();
   if (!name) return false;
   return PERMITTED_ORDER_TOOL_NAMES.has(name);
 }
 
-function isPermittedMcpTool(toolOrName, { allowOrders = false } = {}) {
+function isPermittedMcpTool(
+  toolOrName,
+  { allowOrders = false, policyMode = "ibkr_staging" } = {},
+) {
   if (isReadOnlyMcpTool(toolOrName)) return true;
-  if (allowOrders && isOrderPlacementTool(toolOrName)) return true;
+  if (allowOrders && isOrderPlacementTool(toolOrName, policyMode)) return true;
   return false;
 }
 
@@ -314,8 +430,35 @@ function validateToolArgsAgainstAllowlist(args, allowlistRaw) {
   walkObject(args, 0);
 }
 
+function isSafeReadOnlySnapshotTool(toolOrName) {
+  if (isReadOnlyMcpTool(toolOrName)) return true;
+  const tool = typeof toolOrName === "string" ? { name: toolOrName } : toolOrName;
+  const name = String(tool?.name || "").trim();
+  if (!name) return false;
+  if (tool?.annotations?.readOnlyHint === false) return false;
+  if (tool?.annotations?.destructiveHint === true) return false;
+  if (/what[_-]?if|order|trade/i.test(name)) return false;
+
+  const tokens = tokenizeMcpToolName(name);
+  if (tokens.length === 0) return false;
+  if (
+    tokens.some(
+      (token) => MUTATING_TOOL_ACTION_WORDS.has(token) || NON_ORDER_BLOCKED_WORDS.has(token),
+    )
+  ) {
+    return false;
+  }
+  return tokens.some((token) =>
+    /^(?:account|accounts|subaccount|subaccounts|portfolio|summary|position|positions|holding|holdings|ledger|balance|balances)$/.test(
+      token,
+    ),
+  );
+}
+
 module.exports = {
   isAgentOrderReviewTool,
+  isBrokerOrderTool,
+  isSafeReadOnlySnapshotTool,
   PERMITTED_ORDER_TOOL_NAMES,
   categorizeMcpTool,
   isOrderPlacementTool,

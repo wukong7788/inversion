@@ -18,6 +18,9 @@ function createIbMcpBridgeServer({
   listBridgeTools,
   callPermittedTool,
   appendLog = () => {},
+  providerId = "ibkr",
+  providerLabel = "IBKR",
+  policyMode = "ibkr_staging",
 }) {
   let mcpBridgeServer = null;
   let mcpBridgeUrl = null;
@@ -167,7 +170,13 @@ function createIbMcpBridgeServer({
           }
 
           if (method === "initialize") {
-            const bridgeSessionId = `ibkr-${stageOrder ? "review" : "ro"}-${++sessionSeq}-${crypto.randomBytes(6).toString("hex")}`;
+            const bridgeSessionId = `${providerId}-${stageOrder ? "review" : "ro"}-${++sessionSeq}-${crypto.randomBytes(6).toString("hex")}`;
+            const serverInfoName =
+              providerId === "ibkr"
+                ? stageOrder
+                  ? "inversion-ibkr-order-review"
+                  : "inversion-ibkr-readonly"
+                : `inversion-${providerId}-${stageOrder ? "trading" : "readonly"}`;
             writeJsonRpcResponse(
               res,
               200,
@@ -178,7 +187,7 @@ function createIbMcpBridgeServer({
                   protocolVersion: "2025-03-26",
                   capabilities: { tools: {} },
                   serverInfo: {
-                    name: stageOrder ? "inversion-ibkr-order-review" : "inversion-ibkr-readonly",
+                    name: serverInfoName,
                     version: "1.0.0",
                   },
                 },
@@ -211,7 +220,7 @@ function createIbMcpBridgeServer({
                 id,
                 error: {
                   code: -32001,
-                  message: listed.error || "Unable to list IBKR MCP tools.",
+                  message: listed.error || `Unable to list ${providerLabel} MCP tools.`,
                 },
               });
               return;
@@ -221,7 +230,11 @@ function createIbMcpBridgeServer({
               id,
               result: {
                 tools: listed.tools
-                  .filter((tool) => isReadOnlyMcpTool(tool) || (stageOrder && isAgentOrderReviewTool(tool)))
+                  .filter(
+                    (tool) =>
+                      isReadOnlyMcpTool(tool) ||
+                      (stageOrder && isAgentOrderReviewTool(tool, policyMode)),
+                  )
                   .map((tool) => ({
                     name: tool.name,
                     description: tool.description || "",
@@ -238,8 +251,8 @@ function createIbMcpBridgeServer({
               params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments)
                 ? params.arguments
                 : {};
-            appendLog(`[electron] IBKR MCP bridge tools/call: ${toolName}`);
-            const canStage = stageOrder && isAgentOrderReviewTool(toolName);
+            appendLog(`[electron] ${providerLabel} MCP bridge tools/call: ${toolName}`);
+            const canStage = stageOrder && isAgentOrderReviewTool(toolName, policyMode);
             const callRes = await callPermittedTool(toolName, toolArgs, currentSettings, {
               allowOrders: canStage,
               signal: canStage ? turn.controller.signal : undefined,
@@ -273,7 +286,7 @@ function createIbMcpBridgeServer({
           });
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
-          appendLog(`[electron] IBKR MCP bridge error (${method}): ${msg}`);
+          appendLog(`[electron] ${providerLabel} MCP bridge error (${method}): ${msg}`);
           if (method === "tools/call") {
             writeJsonRpcResponse(res, 200, {
               jsonrpc: "2.0",
@@ -304,14 +317,14 @@ function createIbMcpBridgeServer({
           } catch {
             // ignore stale close error
           }
-          reject(new Error("IBKR MCP bridge startup was cancelled."));
+          reject(new Error(`${providerLabel} MCP bridge startup was cancelled.`));
           return;
         }
         const addr = server.address();
         const port = typeof addr === "object" && addr ? addr.port : 0;
         mcpBridgeServer = server;
         mcpBridgeUrl = `http://127.0.0.1:${port}${targetPath}`;
-        appendLog(`[electron] Started read-only IBKR MCP bridge on 127.0.0.1:${port}`);
+        appendLog(`[electron] Started ${providerLabel} MCP bridge on 127.0.0.1:${port}`);
         resolve({ url: mcpBridgeUrl, port });
       });
     }).finally(() => {
@@ -326,7 +339,7 @@ function createIbMcpBridgeServer({
   async function openMcpBridgeTurn(settingsProvider, { stageOrder = false } = {}) {
     const generation = mcpBridgeGeneration;
     const { port } = await ensureMcpBridge();
-    if (generation !== mcpBridgeGeneration) throw new Error("IBKR MCP bridge was closed.");
+    if (generation !== mcpBridgeGeneration) throw new Error(`${providerLabel} MCP bridge was closed.`);
     const turnPath = `/mcp/${crypto.randomBytes(24).toString("hex")}`;
     const controller = new AbortController();
     turnRoutes.set(turnPath, { settingsProvider, stageOrder, controller });

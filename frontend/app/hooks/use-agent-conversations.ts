@@ -13,6 +13,7 @@ interface UseAgentConversationsOptions {
   effort: string;
   modelId?: string;
   ibkrMcpEnabled: boolean;
+  enabledConnectors?: Record<AgentConnectorId, boolean>;
   onBeforeSubmit: () => void;
   onResetComposer: () => void;
 }
@@ -28,6 +29,7 @@ export function useAgentConversations({
   effort,
   modelId,
   ibkrMcpEnabled,
+  enabledConnectors,
   onBeforeSubmit,
   onResetComposer,
 }: UseAgentConversationsOptions) {
@@ -379,7 +381,11 @@ export function useAgentConversations({
           cli,
           effort: effort || undefined,
           model: modelId || (cli === "agy" ? DEFAULT_AGENT_MODEL_ID : undefined),
-          connectors: { ibkrMcp: ibkrMcpEnabled },
+          connectors: {
+            ibkrMcp: enabledConnectors?.ibkrMcp ?? ibkrMcpEnabled,
+            longbridgeMcp: Boolean(enabledConnectors?.longbridgeMcp),
+            robinhoodMcp: Boolean(enabledConnectors?.robinhoodMcp),
+          },
         });
         if ("cancelled" in result) {
           pendingComposerResetRef.current = false;
@@ -409,6 +415,7 @@ export function useAgentConversations({
       cli,
       conversationId,
       effort,
+      enabledConnectors,
       hasElectron,
       ibkrMcpEnabled,
       modelId,

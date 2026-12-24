@@ -95,6 +95,7 @@ export default function AgentAlphaPage({ loaderData }: Route.ComponentProps) {
     effort: codex ? codex.effort : runtime.effort,
     modelId: codex ? codex.model?.id : runtime.agyModelId,
     ibkrMcpEnabled: runtime.ibkrMcpEnabled,
+    enabledConnectors: runtime.enabledConnectors,
     onBeforeSubmit: handleBeforeSubmit,
     onResetComposer: handleResetComposer,
   });
@@ -279,14 +280,19 @@ export default function AgentAlphaPage({ loaderData }: Route.ComponentProps) {
                 void composer.refreshSkills();
               }}
               ibkrMcpEnabled={runtime.ibkrMcpEnabled}
+              enabledConnectors={runtime.enabledConnectors}
               connectorsState={runtime.connectorsState}
               isConnectorMenuOpen={runtime.isConnectorMenuOpen}
               onSetConnectorMenuOpen={runtime.setIsConnectorMenuOpen}
               connectorSaving={runtime.connectorSaving}
               connectorAuthorizing={runtime.connectorAuthorizing}
+              connectorAuthorizingId={runtime.connectorAuthorizingId}
+              authorizingByConnector={runtime.authorizingByConnector}
               connectorError={runtime.connectorError}
               ibkrMcpTools={runtime.ibkrMcpTools}
               ibkrMcpToolsLoading={runtime.ibkrMcpToolsLoading}
+              connectorTools={runtime.connectorTools}
+              connectorToolsLoading={runtime.connectorToolsLoading}
               moomooStatus={runtime.moomooStatus}
               moomooChecking={runtime.moomooChecking}
               moomooUpdating={runtime.moomooUpdating}
@@ -308,11 +314,20 @@ export default function AgentAlphaPage({ loaderData }: Route.ComponentProps) {
               onRefreshIbkrMcpTools={() => {
                 void runtime.refreshIbkrMcpTools(true);
               }}
+              onRefreshConnectorTools={(id) => {
+                void runtime.refreshConnectorTools(id, true);
+              }}
               onToggleIbkrConnector={(next) => {
                 void runtime.handleToggleIbkrConnector(next);
               }}
               onAuthorizeIbkrConnector={() => {
                 void runtime.handleAuthorizeIbkrConnector();
+              }}
+              onToggleConnector={(id, next) => {
+                void runtime.handleToggleConnector(id, next);
+              }}
+              onAuthorizeConnector={(id) => {
+                void runtime.handleAuthorizeConnector(id);
               }}
               effort={runtime.effort}
               onSelectEffort={runtime.handleSelectEffort}

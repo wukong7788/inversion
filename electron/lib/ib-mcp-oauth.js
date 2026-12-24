@@ -4,6 +4,7 @@ const {
   DEFAULT_MCP_ENDPOINT,
   assertSafeWebUrl,
   formatFetchTarget,
+  isLoopbackHost,
   resolveRemoteHttpTimeoutSec,
 } = require("./ib-mcp-normalize");
 
@@ -54,7 +55,7 @@ function sleepWithAbort(ms, signal) {
   });
 }
 
-function resolveAuthScope(metadataScopes, customScope) {
+function resolveAuthScope(metadataScopes, customScope, defaultScope = DEFAULT_AUTH_SCOPE) {
   if (typeof customScope === "string" && customScope.trim()) {
     return customScope.trim();
   }
@@ -62,14 +63,17 @@ function resolveAuthScope(metadataScopes, customScope) {
     ? metadataScopes.map((item) => String(item || "").trim()).filter(Boolean)
     : [];
   if (supported.length === 0) {
-    return DEFAULT_AUTH_SCOPE;
+    return typeof defaultScope === "string" ? defaultScope.trim() : DEFAULT_AUTH_SCOPE;
   }
   const supportedSet = new Set(supported);
-  const preferred = [READ_ONLY_SCOPE, WRITE_SCOPE].filter((scope) => supportedSet.has(scope));
-  if (preferred.length > 0) {
-    return preferred.join(" ");
+  if (defaultScope === DEFAULT_AUTH_SCOPE) {
+    const preferred = [READ_ONLY_SCOPE, WRITE_SCOPE].filter((scope) => supportedSet.has(scope));
+    if (preferred.length > 0) {
+      return preferred.join(" ");
+    }
+    return supported[0] || READ_ONLY_SCOPE;
   }
-  return supported[0] || READ_ONLY_SCOPE;
+  return supported.join(" ") || (typeof defaultScope === "string" ? defaultScope.trim() : "");
 }
 
 function base64Url(buffer) {
@@ -175,11 +179,33 @@ function createIbMcpOAuth({
   onBeforeDisconnect = () => {},
   minOAuthTimeoutSec = MIN_OAUTH_HTTP_TIMEOUT_SEC,
   retryDelayMs = DEFAULT_RETRY_DELAY_MS,
+  providerId = "ibkr",
+  providerLabel = "IBKR",
+  defaultEndpoint = DEFAULT_MCP_ENDPOINT,
+  defaultScope = DEFAULT_AUTH_SCOPE,
+  readAuth = () => settingsStore.readIbMcpAuth(),
+  saveAuth = (payload) => settingsStore.saveIbMcpAuth(payload),
+  clearAuth = () => settingsStore.clearIbMcpAuth(),
 }) {
   let pendingAuthCleanup = null;
   let authAttemptSeq = 0;
   let activeAuthAttemptId = 0;
+  let authGeneration = 0;
   let refreshInFlight = null;
+  let refreshAbortController = null;
+
+  function invalidateInFlightRefresh() {
+    authGeneration += 1;
+    if (refreshAbortController) {
+      try {
+        refreshAbortController.abort(new Error(`${providerLabel} OAuth state invalidated.`));
+      } catch {
+        // ignore abort errors
+      }
+      refreshAbortController = null;
+    }
+    refreshInFlight = null;
+  }
 
   async function fetchWithRetry(url, options = {}, timeoutSec, { label, retries = 1 } = {}) {
     let attempt = 0;
@@ -192,7 +218,7 @@ function createIbMcpOAuth({
         }
         attempt += 1;
         appendLog(
-          `[electron] IBKR MCP OAuth ${label || formatFetchTarget(url, options?.method)} transient failure (${error.message}); retrying...`,
+          `[electron] ${providerLabel} MCP OAuth ${label || formatFetchTarget(url, options?.method)} transient failure (${error.message}); retrying...`,
         );
         await sleepWithAbort(retryDelayMs, options?.signal);
       }
@@ -200,8 +226,9 @@ function createIbMcpOAuth({
   }
 
   async function discoverOAuthMetadata(mcpEndpoint, { signal, timeoutSec } = {}) {
-    const endpoint = assertSafeWebUrl(mcpEndpoint || DEFAULT_MCP_ENDPOINT, "MCP endpoint");
+    const endpoint = assertSafeWebUrl(mcpEndpoint || defaultEndpoint, "MCP endpoint");
     const parsed = new URL(endpoint);
+    const allowLocalHttp = isLoopbackHost(parsed.hostname);
     const effectiveTimeoutSec = resolveRemoteHttpTimeoutSec(timeoutSec, minOAuthTimeoutSec);
 
     const defaultResourceMetaUrl = `${endpoint.replace(/\/+$/, "")}/.well-known/oauth-protected-resource`;
@@ -232,7 +259,7 @@ function createIbMcpOAuth({
         const wwwAuth = probe.headers?.get?.("www-authenticate");
         const hinted = parseWwwAuthenticateResourceMetadata(wwwAuth);
         if (hinted) {
-          hintedResourceMetaUrl = assertSafeWebUrl(hinted, "resource_metadata");
+          hintedResourceMetaUrl = assertSafeWebUrl(hinted, "resource_metadata", { allowLocalHttp });
         }
       } catch (error) {
         if (signal?.aborted) throw error;
@@ -255,8 +282,21 @@ function createIbMcpOAuth({
       }
 
       if (!resourceMeta) {
-        const fallbackUrl = `${parsed.origin}/.well-known/oauth-protected-resource`;
-        if (fallbackUrl !== defaultResourceMetaUrl && fallbackUrl !== hintedResourceMetaUrl) {
+        const cleanEndpointPath = parsed.pathname.replace(/\/+$/, "");
+        const fallbackCandidates = Array.from(
+          new Set(
+            [
+              cleanEndpointPath
+                ? `${parsed.origin}/.well-known/oauth-protected-resource${cleanEndpointPath}`
+                : null,
+              `${parsed.origin}/.well-known/oauth-protected-resource`,
+            ].filter(
+              (url) =>
+                Boolean(url) && url !== defaultResourceMetaUrl && url !== hintedResourceMetaUrl,
+            ),
+          ),
+        );
+        for (const fallbackUrl of fallbackCandidates) {
           try {
             const fallbackRes = await fetchWithRetry(
               fallbackUrl,
@@ -264,7 +304,10 @@ function createIbMcpOAuth({
               effectiveTimeoutSec,
               { label: "origin protected-resource metadata", retries: 1 },
             );
-            if (fallbackRes.ok) resourceMeta = await fallbackRes.json();
+            if (fallbackRes.ok) {
+              resourceMeta = await fallbackRes.json();
+              break;
+            }
           } catch (error) {
             if (signal?.aborted) throw error;
           }
@@ -274,30 +317,81 @@ function createIbMcpOAuth({
 
     const authServerOrigin =
       Array.isArray(resourceMeta?.authorization_servers) && resourceMeta.authorization_servers[0]
-        ? assertSafeWebUrl(resourceMeta.authorization_servers[0], "authorization_server")
+        ? assertSafeWebUrl(resourceMeta.authorization_servers[0], "authorization_server", {
+            allowLocalHttp,
+          })
         : parsed.origin;
 
-    const authMetaUrl = `${authServerOrigin.replace(/\/+$/, "")}/.well-known/oauth-authorization-server`;
-    const authMetaRes = await fetchWithRetry(
-      authMetaUrl,
-      { headers: { Accept: "application/json" }, signal },
-      effectiveTimeoutSec,
-      { label: "authorization-server metadata", retries: 1 },
+    const authParsed = new URL(authServerOrigin);
+    const cleanAuthPath = authParsed.pathname.replace(/\/+$/, "");
+    const authMetaCandidates = Array.from(
+      new Set(
+        cleanAuthPath
+          ? [
+              `${authParsed.origin}/.well-known/oauth-authorization-server${cleanAuthPath}`,
+              `${authParsed.origin}/.well-known/oauth-authorization-server`,
+              `${authServerOrigin.replace(/\/+$/, "")}/.well-known/oauth-authorization-server`,
+              `${authParsed.origin}/.well-known/openid-configuration${cleanAuthPath}`,
+              `${authParsed.origin}/.well-known/openid-configuration`,
+            ]
+          : [
+              `${authParsed.origin}/.well-known/oauth-authorization-server`,
+              `${authParsed.origin}/.well-known/openid-configuration`,
+            ],
+      ),
     );
-    if (!authMetaRes.ok) {
-      throw new Error(`Failed to fetch IBKR OAuth metadata (${authMetaRes.status}) from ${authMetaUrl}`);
+
+    let authMeta = null;
+    let lastStatus = null;
+    let lastCandidateUrl = authMetaCandidates[0];
+    let lastError = null;
+    for (const candidateUrl of authMetaCandidates) {
+      lastCandidateUrl = candidateUrl;
+      try {
+        const res = await fetchWithRetry(
+          candidateUrl,
+          { headers: { Accept: "application/json" }, signal },
+          effectiveTimeoutSec,
+          { label: "authorization-server metadata", retries: 1 },
+        );
+        lastStatus = res.status;
+        if (res.ok) {
+          const parsedMeta = await res.json();
+          if (parsedMeta?.authorization_endpoint && parsedMeta?.token_endpoint) {
+            authMeta = parsedMeta;
+            break;
+          }
+        }
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        lastError = error;
+      }
     }
-    const authMeta = await authMetaRes.json();
+    if (!authMeta) {
+      if (lastStatus !== null) {
+        throw new Error(
+          `Failed to fetch ${providerLabel} OAuth metadata (${lastStatus}) from ${lastCandidateUrl}`,
+        );
+      }
+      throw lastError || new Error(`Failed to fetch ${providerLabel} OAuth metadata.`);
+    }
     const authorizationEndpoint = assertSafeWebUrl(
       authMeta.authorization_endpoint,
       "authorization_endpoint",
+      { allowLocalHttp },
     );
-    const tokenEndpoint = assertSafeWebUrl(authMeta.token_endpoint, "token_endpoint");
+    const tokenEndpoint = assertSafeWebUrl(authMeta.token_endpoint, "token_endpoint", {
+      allowLocalHttp,
+    });
     const registrationEndpoint = authMeta.registration_endpoint
-      ? assertSafeWebUrl(authMeta.registration_endpoint, "registration_endpoint")
+      ? assertSafeWebUrl(authMeta.registration_endpoint, "registration_endpoint", {
+          allowLocalHttp,
+        })
       : null;
     const revocationEndpoint = authMeta.revocation_endpoint
-      ? assertSafeWebUrl(authMeta.revocation_endpoint, "revocation_endpoint")
+      ? assertSafeWebUrl(authMeta.revocation_endpoint, "revocation_endpoint", {
+          allowLocalHttp,
+        })
       : null;
 
     return {
@@ -307,33 +401,38 @@ function createIbMcpOAuth({
       registrationEndpoint,
       revocationEndpoint,
       scopesSupported:
-        resourceMeta?.scopes_supported || authMeta?.scopes_supported || ["mcp.read", "mcp.write"],
+        resourceMeta?.scopes_supported ||
+        authMeta?.scopes_supported ||
+        (providerId === "ibkr" ? ["mcp.read", "mcp.write"] : []),
     };
   }
 
   async function registerDynamicClient(
     registrationEndpoint,
     redirectUri,
-    { signal, timeoutSec, scope = DEFAULT_AUTH_SCOPE } = {},
+    { signal, timeoutSec, scope = defaultScope } = {},
   ) {
     if (!registrationEndpoint) {
-      throw new Error("IBKR OAuth server does not advertise dynamic client registration_endpoint.");
+      throw new Error(
+        `${providerLabel} OAuth server does not advertise dynamic client registration_endpoint.`,
+      );
     }
     const effectiveTimeoutSec = resolveRemoteHttpTimeoutSec(timeoutSec, minOAuthTimeoutSec);
+    const registrationBody = {
+      client_name: "Inversion Desktop",
+      redirect_uris: [redirectUri],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+      ...(scope ? { scope } : {}),
+    };
     const res = await fetchWithRetry(
       registrationEndpoint,
       {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         signal,
-        body: JSON.stringify({
-          client_name: "Inversion Desktop",
-          redirect_uris: [redirectUri],
-          grant_types: ["authorization_code", "refresh_token"],
-          response_types: ["code"],
-          token_endpoint_auth_method: "none",
-          scope,
-        }),
+        body: JSON.stringify(registrationBody),
       },
       effectiveTimeoutSec,
       { label: "dynamic client registration", retries: 1 },
@@ -387,6 +486,7 @@ function createIbMcpOAuth({
   }
 
   async function authorize(settings = {}) {
+    invalidateInFlightRefresh();
     if (pendingAuthCleanup) {
       pendingAuthCleanup();
       pendingAuthCleanup = null;
@@ -417,12 +517,12 @@ function createIbMcpOAuth({
     const abortAuth = (reason) => {
       stopServer();
       if (!authAbort.signal.aborted) {
-        authAbort.abort(reason || new Error("IBKR OAuth login aborted."));
+        authAbort.abort(reason || new Error(`${providerLabel} OAuth login aborted.`));
       }
     };
 
     pendingAuthCleanup = () => {
-      const err = new Error("Previous IBKR OAuth login was superseded.");
+      const err = new Error(`Previous ${providerLabel} OAuth login was superseded.`);
       abortAuth(err);
       if (rejectPendingAuth) {
         rejectPendingAuth(err);
@@ -431,17 +531,17 @@ function createIbMcpOAuth({
     };
 
     try {
-      const mcpEndpoint = assertSafeWebUrl(settings.mcpEndpoint || DEFAULT_MCP_ENDPOINT, "MCP endpoint");
+      const mcpEndpoint = assertSafeWebUrl(settings.mcpEndpoint || defaultEndpoint, "MCP endpoint");
       const effectiveTimeoutSec = resolveRemoteHttpTimeoutSec(timeoutSec, minOAuthTimeoutSec);
       appendLog(
-        `[electron] Starting IBKR MCP OAuth discovery (${mcpEndpoint}, httpTimeout=${effectiveTimeoutSec}s)`,
+        `[electron] Starting ${providerLabel} MCP OAuth discovery (${mcpEndpoint}, httpTimeout=${effectiveTimeoutSec}s)`,
       );
       const metadata = await discoverOAuthMetadata(mcpEndpoint, {
         signal: authAbort.signal,
         timeoutSec,
       });
       if (activeAuthAttemptId !== attemptId || authAbort.signal.aborted) {
-        throw new Error("Previous IBKR OAuth login was superseded.");
+        throw new Error(`Previous ${providerLabel} OAuth login was superseded.`);
       }
       const { verifier, challenge } = createPkcePair();
       const expectedState = base64Url(crypto.randomBytes(24));
@@ -469,11 +569,11 @@ function createIbMcpOAuth({
               res.end(
                 renderCallbackPage({
                   ok: false,
-                  title: "IBKR 授权未完成",
+                  title: `${providerLabel} 授权未完成`,
                   message: oauthErrorDesc || oauthError,
                 }),
               );
-              reject(new Error(`IBKR OAuth rejected: ${oauthErrorDesc || oauthError}`));
+              reject(new Error(`${providerLabel} OAuth rejected: ${oauthErrorDesc || oauthError}`));
               return;
             }
             if (!code || state !== expectedState) {
@@ -499,7 +599,7 @@ function createIbMcpOAuth({
             res.end(
               renderCallbackPage({
                 ok: true,
-                title: "IBKR MCP 授权成功",
+                title: `${providerLabel} MCP 授权成功`,
                 message: "您可以关闭此浏览器标签页，返回 Inversion 继续操作。",
               }),
             );
@@ -519,14 +619,18 @@ function createIbMcpOAuth({
           const redirectUri = `http://127.0.0.1:${address.port}/callback`;
 
           timeoutHandle = setTimeout(() => {
-            const timeoutErr = new Error("IBKR OAuth login timed out after 180s.");
+            const timeoutErr = new Error(`${providerLabel} OAuth login timed out after 180s.`);
             abortAuth(timeoutErr);
             reject(timeoutErr);
           }, AUTH_TIMEOUT_MS);
 
           Promise.resolve()
             .then(async () => {
-              const requestedScope = resolveAuthScope(metadata.scopesSupported, settings.scope);
+              const requestedScope = resolveAuthScope(
+                metadata.scopesSupported,
+                settings.scope,
+                defaultScope,
+              );
               const clientId = await registerDynamicClient(
                 metadata.registrationEndpoint,
                 redirectUri,
@@ -536,14 +640,18 @@ function createIbMcpOAuth({
               authUrl.searchParams.set("response_type", "code");
               authUrl.searchParams.set("client_id", clientId);
               authUrl.searchParams.set("redirect_uri", redirectUri);
-              authUrl.searchParams.set("scope", requestedScope);
+              if (requestedScope) {
+                authUrl.searchParams.set("scope", requestedScope);
+              }
               authUrl.searchParams.set("state", expectedState);
               authUrl.searchParams.set("code_challenge", challenge);
               authUrl.searchParams.set("code_challenge_method", "S256");
               authUrl.searchParams.set("resource", mcpEndpoint);
 
               server._oauthContext = { clientId, redirectUri, requestedScope };
-              appendLog(`[electron] Opening IBKR OAuth authorization URL in browser (scope=${requestedScope})`);
+              appendLog(
+                `[electron] Opening ${providerLabel} OAuth authorization URL in browser (scope=${requestedScope || "default"})`,
+              );
               await openExternal(authUrl.toString());
             })
             .catch(reject);
@@ -555,9 +663,9 @@ function createIbMcpOAuth({
       stopServer();
       rejectPendingAuth = null;
       if (activeAuthAttemptId !== attemptId || authAbort.signal.aborted) {
-        throw new Error("Previous IBKR OAuth login was superseded.");
+        throw new Error(`Previous ${providerLabel} OAuth login was superseded.`);
       }
-      appendLog("[electron] IBKR OAuth callback received; exchanging code for token...");
+      appendLog(`[electron] ${providerLabel} OAuth callback received; exchanging code for token...`);
 
       const tokenPayload = await exchangeCodeForToken({
         tokenEndpoint: metadata.tokenEndpoint,
@@ -576,15 +684,16 @@ function createIbMcpOAuth({
           : null;
 
       appendLog(
-        `[electron] IBKR MCP authorized (expiresIn=${Number.isFinite(expiresInSec) && expiresInSec > 0 ? `${expiresInSec}s` : "unknown"}, hasRefreshToken=${Boolean(tokenPayload.refresh_token)})`,
+        `[electron] ${providerLabel} MCP authorized (expiresIn=${Number.isFinite(expiresInSec) && expiresInSec > 0 ? `${expiresInSec}s` : "unknown"}, hasRefreshToken=${Boolean(tokenPayload.refresh_token)})`,
       );
 
-      const publicAuth = await settingsStore.saveIbMcpAuth({
+      invalidateInFlightRefresh();
+      const publicAuth = await saveAuth({
         endpoint: mcpEndpoint,
         clientId,
         tokenEndpoint: metadata.tokenEndpoint,
         revocationEndpoint: metadata.revocationEndpoint || "",
-        scope: tokenPayload.scope || requestedScope || DEFAULT_AUTH_SCOPE,
+        scope: tokenPayload.scope || requestedScope || defaultScope || "",
         authorizedAt: new Date().toISOString(),
         expiresAt,
         accessToken: tokenPayload.access_token || "",
@@ -601,14 +710,15 @@ function createIbMcpOAuth({
       if (activeAuthAttemptId === attemptId) {
         pendingAuthCleanup = null;
       }
-      appendLog(`[electron] IBKR MCP OAuth failed: ${message}`);
+      appendLog(`[electron] ${providerLabel} MCP OAuth failed: ${message}`);
       return { ok: false, error: message };
     }
   }
 
   async function disconnect() {
+    invalidateInFlightRefresh();
     onBeforeDisconnect();
-    const current = await settingsStore.readIbMcpAuth();
+    const current = await readAuth();
     if (current?.revocationEndpoint && current?.clientId && (current.refreshToken || current.accessToken)) {
       try {
         const body = new URLSearchParams({
@@ -625,14 +735,18 @@ function createIbMcpOAuth({
           resolveRemoteHttpTimeoutSec(undefined, minOAuthTimeoutSec),
         );
       } catch (error) {
-        appendLog(`[electron] IBKR MCP token revocation warning: ${error.message}`);
+        appendLog(`[electron] ${providerLabel} MCP token revocation warning: ${error.message}`);
       }
     }
-    const auth = await settingsStore.clearIbMcpAuth();
+    const auth = await clearAuth();
     return { ok: true, auth };
   }
 
-  async function postRefreshTokenRequest(auth, mcpEndpoint, { includeResource, timeoutSec }) {
+  async function postRefreshTokenRequest(
+    auth,
+    mcpEndpoint,
+    { includeResource, timeoutSec, signal },
+  ) {
     const effectiveTimeoutSec = resolveRemoteHttpTimeoutSec(timeoutSec, minOAuthTimeoutSec);
     const params = {
       grant_type: "refresh_token",
@@ -651,6 +765,7 @@ function createIbMcpOAuth({
           "Content-Type": "application/x-www-form-urlencoded",
           Accept: "application/json",
         },
+        signal,
         body: body.toString(),
       },
       effectiveTimeoutSec,
@@ -662,14 +777,14 @@ function createIbMcpOAuth({
   }
 
   async function getValidAccessToken(mcpEndpoint, timeoutSec) {
-    const auth = await settingsStore.readIbMcpAuth();
+    const auth = await readAuth();
     if (!auth) {
-      const err = new Error("IBKR MCP 尚未授权，请先点击「连接并授权 IBKR」完成登录。");
+      const err = new Error(`${providerLabel} MCP 尚未授权，请先点击「登录并授权」完成登录。`);
       err.code = "MCP_AUTH_REQUIRED";
       throw err;
     }
     if (auth.endpoint && mcpEndpoint && auth.endpoint !== mcpEndpoint) {
-      const err = new Error("MCP Endpoint 已变更，请重新点击「连接并授权 IBKR」完成授权。");
+      const err = new Error(`MCP Endpoint 已变更，请重新点击「登录并授权 ${providerLabel}」完成授权。`);
       err.code = "MCP_AUTH_REQUIRED";
       throw err;
     }
@@ -677,23 +792,26 @@ function createIbMcpOAuth({
     if (!isTokenExpiringSoon(auth)) return auth;
 
     if (!refreshInFlight) {
+      const startGeneration = authGeneration;
+      const controller = new AbortController();
+      refreshAbortController = controller;
       refreshInFlight = (async () => {
-        const latestAuth = await settingsStore.readIbMcpAuth();
-        if (!latestAuth) {
-          const err = new Error("IBKR MCP 尚未授权，请先点击「连接并授权 IBKR」完成登录。");
+        const latestAuth = await readAuth();
+        if (!latestAuth || startGeneration !== authGeneration) {
+          const err = new Error(`${providerLabel} MCP 尚未授权，请先点击「登录并授权」完成登录。`);
           err.code = "MCP_AUTH_REQUIRED";
           throw err;
         }
         if (latestAuth.endpoint && mcpEndpoint && latestAuth.endpoint !== mcpEndpoint) {
-          const err = new Error("MCP Endpoint 已变更，请重新点击「连接并授权 IBKR」完成授权。");
+          const err = new Error(`MCP Endpoint 已变更，请重新点击「登录并授权 ${providerLabel}」完成授权。`);
           err.code = "MCP_AUTH_REQUIRED";
           throw err;
         }
         if (!isTokenExpiringSoon(latestAuth)) return latestAuth;
 
         if (!latestAuth.refreshToken || !latestAuth.tokenEndpoint || !latestAuth.clientId) {
-          await settingsStore.clearIbMcpAuth();
-          const err = new Error("IBKR MCP 授权已过期，请重新点击「连接并授权 IBKR」登录。");
+          if (startGeneration === authGeneration) await clearAuth();
+          const err = new Error(`${providerLabel} MCP 授权已过期，请重新登录授权。`);
           err.code = "MCP_AUTH_REQUIRED";
           throw err;
         }
@@ -701,25 +819,33 @@ function createIbMcpOAuth({
         let attempt = await postRefreshTokenRequest(latestAuth, mcpEndpoint, {
           includeResource: true,
           timeoutSec,
+          signal: controller.signal,
         });
         if (!attempt.ok && attempt.status === 400 && attempt.errorInfo.error !== "invalid_grant") {
           appendLog(
-            `[electron] IBKR MCP refresh with resource returned 400 (${attempt.errorInfo.summary || "unknown"}); retrying without resource`,
+            `[electron] ${providerLabel} MCP refresh with resource returned 400 (${attempt.errorInfo.summary || "unknown"}); retrying without resource`,
           );
           attempt = await postRefreshTokenRequest(latestAuth, mcpEndpoint, {
             includeResource: false,
             timeoutSec,
+            signal: controller.signal,
           });
+        }
+
+        if (startGeneration !== authGeneration || controller.signal.aborted) {
+          const err = new Error(`${providerLabel} MCP 授权状态已变更，请重新授权。`);
+          err.code = "MCP_AUTH_REQUIRED";
+          throw err;
         }
 
         if (!attempt.ok) {
           const detail = attempt.errorInfo.summary ? `: ${attempt.errorInfo.summary}` : "";
-          appendLog(`[electron] IBKR MCP token refresh failed (${attempt.status})${detail}`);
+          appendLog(`[electron] ${providerLabel} MCP token refresh failed (${attempt.status})${detail}`);
           if (attempt.status === 400 || attempt.status === 401) {
-            await settingsStore.clearIbMcpAuth();
+            await clearAuth();
           }
           const err = new Error(
-            `IBKR MCP 令牌刷新失败 (${attempt.status}${detail})，请重新登录授权。`,
+            `${providerLabel} MCP 令牌刷新失败 (${attempt.status}${detail})，请重新登录授权。`,
           );
           err.code = "MCP_AUTH_REQUIRED";
           throw err;
@@ -733,10 +859,10 @@ function createIbMcpOAuth({
             : latestAuth.expiresAt;
 
         appendLog(
-          `[electron] IBKR MCP token refreshed (expiresIn=${Number.isFinite(expiresInSec) && expiresInSec > 0 ? `${expiresInSec}s` : "unknown"}, rotatedRefreshToken=${Boolean(refreshed.refresh_token)})`,
+          `[electron] ${providerLabel} MCP token refreshed (expiresIn=${Number.isFinite(expiresInSec) && expiresInSec > 0 ? `${expiresInSec}s` : "unknown"}, rotatedRefreshToken=${Boolean(refreshed.refresh_token)})`,
         );
 
-        await settingsStore.saveIbMcpAuth({
+        await saveAuth({
           ...latestAuth,
           endpoint: mcpEndpoint,
           accessToken: refreshed.access_token || latestAuth.accessToken,
@@ -744,9 +870,14 @@ function createIbMcpOAuth({
           expiresAt,
           scope: refreshed.scope || latestAuth.scope,
         });
-        return settingsStore.readIbMcpAuth();
+        return readAuth();
       })().finally(() => {
-        refreshInFlight = null;
+        if (refreshAbortController === controller) {
+          refreshAbortController = null;
+        }
+        if (startGeneration === authGeneration) {
+          refreshInFlight = null;
+        }
       });
     }
 

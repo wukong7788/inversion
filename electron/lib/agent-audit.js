@@ -19,7 +19,13 @@ function extractSkillsFromToolEvent(toolCall) {
   const detected = [];
   const skillId = String(toolCall?.skillId || "").trim();
   if (skillId && !["bash", "read_file", "run_command", "search_web"].includes(skillId)) {
-    if (skillId === "ibkr_readonly" || skillId === "ibkr" || skillId.includes("skill")) {
+    if (
+      skillId === "ibkr_readonly" ||
+      skillId === "ibkr" ||
+      skillId === "longbridge" ||
+      skillId === "robinhood" ||
+      skillId.includes("skill")
+    ) {
       detected.push(skillId);
     }
   }

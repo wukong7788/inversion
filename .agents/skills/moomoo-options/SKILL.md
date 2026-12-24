@@ -1,20 +1,19 @@
 ---
 name: moomoo-options
-description: 使用只读 Moomoo CLI 高速批量查询美股/ETF 行情快照、IV Rank/Percentile、多周期 HV、历史波动率、期权链、批量合约 Greeks/IV/OI、GEX/Max Pain/IV Smile 及基本面/财报日历/新闻；严格禁止在 Moomoo 下单或改撤单，下单与组合确认统一交由 IBKR MCP。
+description: 使用 Moomoo CLI 高速批量查询美股/ETF 行情快照、IV Rank/Percentile、多周期 HV、历史波动率、期权链、批量合约 Greeks/IV/OI、GEX/Max Pain/IV Smile、基本面/财报日历/新闻，以及查询账户持仓与执行受控下单/改撤单。
 ---
 
-# Moomoo Options（只读研究与批量扫描）
+# Moomoo Options & Trading（行情扫描、账户查询与交易）
 
-使用本机 `moomoo` CLI 进行高速、批量化的美股/ETF 行情、波动率与期权链只读分析，与 **IBKR MCP** 分工协同。
+使用本机 `moomoo` CLI 进行高速、批量化的美股/ETF 行情、波动率、期权链分析，并在用户明确授权时执行 Moomoo 账户查询与下单/改撤单（也可与 **IBKR / Longbridge / Robinhood MCP** 分工协同）。
 
-## 严格安全边界（STRICT SAFETY BOUNDARY）
+## 安全与风控边界（SAFETY BOUNDARY）
 
-1. **Moomoo CLI 严格限定只读用途**：
-   - 仅用于查询：正股/ETF/期权快照、IV Rank / IV Percentile / 多周期 HV、历史 IV vs HV、期权链、批量期权合约快照（Greeks/IV/OI/Bid/Ask）、期权分析（GEX、Max Pain、IV Smile、筛选器）、基本面、盈利预测（estimates）、财报日历（calendar）与新闻（news）。
-   - **严禁**在 Moomoo 执行任何下单、改单、撤单、模拟盘或加密货币交易命令：**绝对禁止**调用 `moomoo order`、`moomoo sim`、`moomoo crypto` 或任何修改账户/认证状态的命令（如 `auth login`、`config init`）。
-2. **IBKR MCP 负责全部账户、持仓、组合与下单链路**：
-   - 账户实时持仓、购买力/保证金、多腿 Combo 合约构造（核对 `conId` / `underlying` / `expiry` / `right` / `strike` / `currency` / `multiplier` / `tradingClass`）、下单前最终双边 Bid/Ask 实时盘口确认，以及审批指令创建（`REVIEW_AND_APPROVE` via `create_order_instruction`）**必须**在 IBKR MCP 完成。
-   - **严禁**把 Moomoo 合约代码直接当作 IBKR `conId`。
+1. **认证与配置隔离**：
+   - **禁止**调用修改本地认证或配置的命令（如 `auth login`、`config set`），**禁止**执行非订单类资金划转/出入金操作。
+2. **明确意图与两步下单确认**：
+   - 支持使用 `moomoo account list`、`moomoo account funds`、`moomoo position` 查询账户资金与持仓，以及在用户明确下单意图下调用 `moomoo order`（实盘两步确认：先 Dry-Run 预览拿 confirmation code，用户确认后再附带 `--execute <CODE>` 执行）或 `moomoo sim`（模拟交易）。
+   - **严禁**把 Moomoo 合约代码直接当作 IBKR `conId`；若用户指定在 IBKR / Longbridge / Robinhood 下单，仍需使用对应券商 MCP 核对合约与下单。
 
 ## 二进制路径与通用约定
 

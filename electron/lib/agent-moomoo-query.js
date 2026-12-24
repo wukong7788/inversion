@@ -36,6 +36,21 @@ const COMMANDS = [
   "news-by-security",
   "search",
   "chip-distribution",
+  "account list",
+  "account funds",
+  "position",
+  "order list",
+  "order buy",
+  "order sell",
+  "order modify",
+  "order cancel",
+  "sim account list",
+  "sim position",
+  "sim order list",
+  "sim order buy",
+  "sim order sell",
+  "sim order modify",
+  "sim order cancel",
 ];
 const FLAGS = new Set([
   "start",
@@ -90,6 +105,18 @@ const FLAGS = new Set([
   "only-focus",
   "star",
   "tab-type",
+  "account",
+  "currency",
+  "type",
+  "price",
+  "qty",
+  "time-in-force",
+  "exchange",
+  "execute",
+  "remark",
+  "order-id",
+  "status",
+  "side",
 ]);
 const BOOLEAN_FLAGS = new Set(["only-focus", "only-max-pain", "is-asc"]);
 
@@ -97,7 +124,7 @@ const MOOMOO_QUOTE_TOOL = {
   type: "function",
   name: "inversion_moomoo_quote",
   description:
-    "Run a read-only Moomoo market data query (snapshots, klines, option chains, GEX/Max Pain, option events, unusual signals, financials, and economic/earnings calendars) with its local login and return source JSON. Use option-underlying-overview with --codes=US.AAPL,US.MSFT; quote snapshots and klines take symbols directly.",
+    "Run a Moomoo CLI market data query, account/position lookup, or order/sim trading command (live order placement/modify/cancel requires two-step preview then --execute confirmation code) and return JSON. Use option-underlying-overview with --codes=US.AAPL,US.MSFT; quote snapshots, klines, and order positional arguments (e.g. symbol, qty, orderId) go in symbols.",
   inputSchema: {
     type: "object",
     properties: {
@@ -126,7 +153,9 @@ function isAllowedFlag(flag) {
 }
 
 function buildMoomooQuoteArgs({ command, symbols = [], flags = [] } = {}) {
-  if (!COMMANDS.includes(command)) throw new Error("Moomoo 连接器仅支持只读行情查询。");
+  if (!COMMANDS.includes(command)) {
+    throw new Error("Moomoo 命令不在支持范围内（仅允许行情、账户查询及受控交易命令）。");
+  }
   if (
     !Array.isArray(symbols) ||
     symbols.length > 100 ||

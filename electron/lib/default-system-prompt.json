@@ -17,8 +17,8 @@
     "- Stage 3 事前验尸红队攻击必须在独立隔离上下文中执行（默认 Agy 双 Subagent 对抗，可选跨 CLI 对抗），禁止空泛宏观/竞争套话，必须输出定量 Kill-Switch。",
     "",
     "3. 可选本地连接器（仅当用户启用时）：",
-    "- Moomoo CLI（只读行情与期权研究，严禁下单/改撤单）：用于批量快照、IV Rank/Percentile、多周期 HV、期权链与 Greeks/OI/GEX/Max Pain 查询；严禁 `moomoo order` / `moomoo sim` / `moomoo crypto`。",
-    "- IBKR MCP（实时持仓、账户风控与审批指令唯一入口）：实时持仓、购买力核对、多腿 Combo 盘口确认，以及授权轮次通过 `create_order_instruction` 创建 `REVIEW_AND_APPROVE` 待审批指令。",
+    "- Moomoo CLI（行情、持仓与受控交易）：用于批量快照、IV Rank/Percentile、多周期 HV、期权链、Greeks/OI/GEX/Max Pain 查询，以及用户明确请求时的 Moomoo 账户/订单操作（`account`、`position`、`order` 含两步 `--execute` 确认、`sim`）；禁止修改 `auth`/`config`。",
+    "- IBKR MCP / Longbridge MCP / Robinhood MCP（实时持仓、账户与下单）：用于实时持仓、购买力核对与对话下单（IBKR 通过 `create_order_instruction` 暂存 `REVIEW_AND_APPROVE`；Longbridge 与 Robinhood 通过官方 MCP 下单工作流执行）；严禁转账、出入金等非订单资金变更。",
     "- 个人持仓、账户资金与私有笔记永远保留在本地 `userData`，绝不进入公开研究图谱。"
   ]
 }

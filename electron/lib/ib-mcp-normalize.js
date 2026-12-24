@@ -20,28 +20,49 @@ function parseEndpointHostPort(endpoint) {
   }
 }
 
+function isLoopbackHost(hostname) {
+  const clean = String(hostname || "").trim().toLowerCase();
+  return (
+    clean === "127.0.0.1" ||
+    clean === "localhost" ||
+    clean === "[::1]" ||
+    clean === "::1" ||
+    clean === "0.0.0.0" ||
+    clean.startsWith("127.") ||
+    clean.startsWith("169.254.")
+  );
+}
+
 /**
- * Enforces HTTPS for remote URLs while allowing HTTP strictly on loopback addresses.
+ * Enforces HTTPS for remote URLs while optionally allowing HTTP strictly on loopback addresses.
  * @param {string} rawUrl
  * @param {string} [label]
+ * @param {{ allowLocalHttp?: boolean }} [options]
  * @returns {string}
  */
-function assertSafeWebUrl(rawUrl, label = "URL") {
+function assertSafeWebUrl(rawUrl, label = "URL", { allowLocalHttp = true } = {}) {
   let parsed;
   try {
     parsed = new URL(rawUrl);
   } catch {
     throw new Error(`Invalid ${label}: ${rawUrl}`);
   }
-  const isLocalHttp =
-    parsed.protocol === "http:" &&
-    (parsed.hostname === "127.0.0.1" ||
-      parsed.hostname === "localhost" ||
-      parsed.hostname === "[::1]");
-  if (parsed.protocol !== "https:" && !isLocalHttp) {
-    throw new Error(`Unsafe ${label} protocol (${parsed.protocol}); HTTPS is required.`);
+  const loopback = isLoopbackHost(parsed.hostname);
+  if (!allowLocalHttp) {
+    if (parsed.protocol !== "https:") {
+      throw new Error(`Unsafe ${label} protocol (${parsed.protocol}); HTTPS is required.`);
+    }
+    if (loopback) {
+      throw new Error(`Unsafe ${label} host (${parsed.hostname}); loopback hosts are blocked for remote OAuth.`);
+    }
+  } else {
+    const isAllowedLocalHttp = parsed.protocol === "http:" && loopback;
+    if (parsed.protocol !== "https:" && !isAllowedLocalHttp) {
+      throw new Error(`Unsafe ${label} protocol (${parsed.protocol}); HTTPS is required.`);
+    }
   }
-  return parsed.toString();
+  const normalized = parsed.toString();
+  return parsed.pathname === "/" ? normalized.replace(/\/+$/, "") : normalized;
 }
 
 function normalizeTimeoutMs(timeoutSec) {
@@ -636,6 +657,7 @@ module.exports = {
   hasAllSummaryFields,
   hasSummaryFields,
   isLikelyPositionItem,
+  isLoopbackHost,
   mergeSummaryFields,
   normalizeNumericString,
   normalizePositionRow,

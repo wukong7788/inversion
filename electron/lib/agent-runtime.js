@@ -29,10 +29,12 @@ const {
   writeSystemPromptSettings,
 } = require("./agent-config");
 const {
+  buildBrokerMcpPromptContext,
   buildConnectorsPayload,
   buildIbkrMcpPromptContext,
   createIbkrMcpBridgeWorkspace,
 } = require("./agent-mcp-context");
+const { getBrokerMcpByConnectorId, listBrokerMcpConfigs } = require("./broker-mcp-registry");
 const {
   classifyToolCall,
   createAgentAuditService,
@@ -78,6 +80,7 @@ function createAgentRuntime({
   ipcMain,
   settingsStore,
   ibManager = null,
+  brokerMcpManager = null,
   runtime = null,
   appendLog,
   getWindow,
@@ -111,13 +114,17 @@ function createAgentRuntime({
     legacyProjectPromptPath: projectPromptPath,
   });
 
-  const { clearIbkrMcpBridgeWorkspace, prepareIbkrMcpTurn } =
-    createIbkrMcpBridgeWorkspace({
-      mcpBridgeRootDir,
-      ibManager,
-      settingsStore,
-      appendLog,
-    });
+  const {
+    clearBrokerMcpBridgeWorkspace,
+    clearIbkrMcpBridgeWorkspace,
+    prepareBrokerMcpTurns,
+  } = createIbkrMcpBridgeWorkspace({
+    mcpBridgeRootDir,
+    ibManager,
+    brokerMcpManager,
+    settingsStore,
+    appendLog,
+  });
 
   const { appendAuditLog, inspectConversationRecord } = createAgentAuditService({
     getLogsDir: () => path.join(app.getPath("userData"), "agent", "logs"),
@@ -158,6 +165,7 @@ function createAgentRuntime({
       connectorsPath,
       settingsStore,
       ibManager,
+      brokerMcpManager,
       appendLog,
     });
   }
@@ -178,10 +186,15 @@ function createAgentRuntime({
     stageOrder = true,
   ) {
     const storedConnectors = readConnectorSettings(connectorsPath, appendLog);
-    const ibkrMcpEnabled =
-      typeof payloadConnectors?.ibkrMcp === "boolean"
-        ? payloadConnectors.ibkrMcp
-        : Boolean(storedConnectors.ibkrMcp);
+    const enabledMap = {};
+    for (const config of listBrokerMcpConfigs()) {
+      const key = config.connectorId;
+      enabledMap[key] =
+        typeof payloadConnectors?.[key] === "boolean"
+          ? payloadConnectors[key]
+          : Boolean(storedConnectors[key]);
+    }
+    const enabledConfigs = listBrokerMcpConfigs().filter((config) => enabledMap[config.connectorId]);
 
     const promptBlocks = [];
     let bridge;
@@ -220,24 +233,31 @@ function createAgentRuntime({
     );
     if (cli === "codex") {
       promptBlocks.push(
-        "[Moomoo CLI: Use the inversion_moomoo_quote tool for live read-only queries and preserve source timestamps. Pass a command name such as snapshot or option chain, symbol codes, and any endpoint flags as --flag=value. The tool returns JSON.]",
+        "[Moomoo CLI: Use the inversion_moomoo_quote tool for live market data, account/position queries, and order/sim trading on explicit user intent (live orders require preview + --execute confirmation); preserve source timestamps. Pass a command name such as snapshot, option chain, position, or order buy, positional args/symbols, and flags as --flag=value. The tool returns JSON.]",
       );
     }
-    if (ibkrMcpEnabled) {
-      bridge = await prepareIbkrMcpTurn({ cli, stageOrder });
+    if (enabledConfigs.length > 0) {
+      bridge = await prepareBrokerMcpTurns({ enabledMap, cli, stageOrder });
       try {
-        promptBlocks.push(
-          await buildIbkrMcpPromptContext({
-            ibManager,
-            settingsStore,
-            appendLog,
-            bridgeAttached: Boolean(bridge),
-            stageOrder: Boolean(bridge),
-            cli,
-          }),
+        const contextBlocks = await Promise.all(
+          enabledConfigs.map((config) =>
+            buildBrokerMcpPromptContext({
+              brokerId: config.id,
+              brokerMcpManager,
+              ibManager,
+              settingsStore,
+              appendLog,
+              bridgeAttached: Boolean(bridge?.bridgesById?.[config.id]),
+              stageOrder: Boolean(bridge?.bridgesById?.[config.id]) && stageOrder,
+              cli,
+            }),
+          ),
         );
+        for (const block of contextBlocks) {
+          if (block) promptBlocks.push(block);
+        }
         if (bridge && !bridge.isActive()) {
-          throw new Error("IBKR MCP 连接已关闭，请重新发送。");
+          throw new Error("券商 MCP 连接已关闭，请重新发送。");
         }
       } catch (error) {
         bridge?.release();
@@ -250,7 +270,8 @@ function createAgentRuntime({
     return {
       effectivePrompt,
       addDirs: bridge?.workspace ? [bridge.workspace] : [],
-      ibkrMcpUrl: bridge?.url,
+      ibkrMcpUrl: bridge?.ibkrMcpUrl,
+      mcpServers: bridge?.mcpServers,
       releaseBridge: bridge?.release,
     };
   }
@@ -266,6 +287,7 @@ function createAgentRuntime({
     modelLabel,
     addDirs,
     ibkrMcpUrl,
+    mcpServers,
     releaseBridge,
     sendConversationEvent,
   }) {
@@ -328,6 +350,7 @@ function createAgentRuntime({
       model,
       addDirs,
       ibkrMcpUrl,
+      mcpServers,
       dataDir: cli === "codex" ? getActiveDataDir() : undefined,
       onInit: ({ conversationId }) => {
         if (cli === "agy" && conversationId && conversation.agyConversationId !== conversationId) {
@@ -620,7 +643,8 @@ function createAgentRuntime({
 
   ipcMain.handle("agent:setConnector", async (event, payload = {}) => {
     assertTrustedSender(event);
-    if (payload.id !== "ibkrMcp") {
+    const brokerConfig = getBrokerMcpByConnectorId(payload.id);
+    if (!brokerConfig) {
       throw new Error(`Unsupported connector: ${String(payload.id || "")}`);
     }
     if (typeof payload.enabled !== "boolean") {
@@ -629,12 +653,16 @@ function createAgentRuntime({
     const current = readConnectorSettings(connectorsPath, appendLog);
     writeConnectorSettings(connectorsPath, {
       ...current,
-      ibkrMcp: payload.enabled,
+      [brokerConfig.connectorId]: payload.enabled,
     });
     if (!payload.enabled) {
-      clearIbkrMcpBridgeWorkspace();
-      if (typeof ibManager?.stopMcpBridge === "function") {
-        ibManager.stopMcpBridge();
+      clearBrokerMcpBridgeWorkspace(brokerConfig.id);
+      if (brokerConfig.id === "ibkr") {
+        if (typeof ibManager?.stopMcpBridge === "function") {
+          ibManager.stopMcpBridge();
+        }
+      } else if (typeof brokerMcpManager?.stopMcpBridge === "function") {
+        brokerMcpManager.stopMcpBridge(brokerConfig.id);
       }
     }
     return getConnectorsPayload();
@@ -992,6 +1020,7 @@ function createAgentRuntime({
   }
 
   return {
+    clearBrokerMcpBridgeWorkspace,
     clearIbkrMcpBridgeWorkspace,
     cleanup,
   };

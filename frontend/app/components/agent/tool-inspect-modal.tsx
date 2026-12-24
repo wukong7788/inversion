@@ -40,6 +40,8 @@ export function formatInspectCallDurationLabel(status: string, elapsedMs: number
 function getProviderBadgeClass(provider: ToolProviderKind): string {
   switch (provider) {
     case "ibkr_mcp":
+    case "longbridge_mcp":
+    case "robinhood_mcp":
       return "border-slate-300/80 bg-slate-100/80 text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200";
     case "moomoo_cli":
       return "border-slate-300/80 bg-slate-50/90 text-slate-600 dark:border-slate-700/80 dark:bg-slate-900/60 dark:text-slate-300";
@@ -312,7 +314,19 @@ export function ToolInspectModal({
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    {(["moomoo_cli", "ibkr_mcp", "other"] as ToolProviderKind[]).map((prov) => {
+                    {(
+                      [
+                        "moomoo_cli",
+                        "ibkr_mcp",
+                        ...(providerSummary.some((p) => p.provider === "longbridge_mcp")
+                          ? (["longbridge_mcp"] as const)
+                          : []),
+                        ...(providerSummary.some((p) => p.provider === "robinhood_mcp")
+                          ? (["robinhood_mcp"] as const)
+                          : []),
+                        "other",
+                      ] as ToolProviderKind[]
+                    ).map((prov) => {
                       const stats = providerSummary.find((p) => p.provider === prov);
                       const isActiveFilter = providerFilter === prov;
                       const sharePct =

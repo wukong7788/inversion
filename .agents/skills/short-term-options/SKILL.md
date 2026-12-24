@@ -11,12 +11,12 @@ description: 针对 5–14 DTE 美股与 ETF 短周期期权机会的只读扫�
 
 1. **只读边界**：
    - `data/short_term_options/` 仅使用 Python 3.12 标准库，不读写本地外部数据库或仓库状态。
-   - Moomoo CLI 仅允许执行白名单只读查询命令；**严禁**任何下单、改撤单、模拟盘、加密货币或修改认证/配置的命令。
+   - Moomoo CLI 仅允许执行白名单查询及受控账户/交易命令（`account`、`position`、`order` 含两步 `--execute` 确认、`sim`）；**严禁**修改认证/配置的命令（`auth`、`config`）。
 2. **报价与数据真实性**：
    - 严禁编造缺失的双边报价（`bid == 0` / `ask == 0` / 倒挂 / 宽价差 > 10% / `oi < 100` 均如实标记并拒绝）。
    - ATM Straddle 优先使用双边盘口中间价（`quote_quality: "live_two_sided"`）；仅在缺失双边盘口时回退 `last_price` 并附带 `quote_quality: "last_trade_fallback"` 与警告，不得将其当作实时可成交价。
-3. **IBKR MCP 终审下单**：
-   - 严禁把 Moomoo 期权合约代码当作 IBKR `conId`。任何候选价差在进入交易阶段前，必须切换 **IBKR MCP** 核对账户持仓与购买力、逐腿确认 `conId` / `expiry` / `right` / `strike` / `multiplier` 与最终实时双边 Bid/Ask，再通过 `create_order_instruction` 提交 `REVIEW_AND_APPROVE` 审批。
+3. **券商下单复核**：
+   - 严禁把 Moomoo 期权合约代码当作 IBKR `conId`。若通过 IBKR MCP 下单，必须核对账户持仓与购买力、逐腿确认 `conId` 与实时双边 Bid/Ask 后再通过 `create_order_instruction` 提交 `REVIEW_AND_APPROVE`；若用户明确要求通过 Moomoo CLI / Longbridge MCP / Robinhood MCP 下单，须在对应连接器核对最终盘口、合约参数并由用户确认后再执行。
 
 ## 运行扫描命令
 

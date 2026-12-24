@@ -65,7 +65,7 @@ export function parseLogicChainCard(raw: unknown): LogicChainCard | null {
 - **Lifecycle & Paths**: Keep `electron/main.js` thin; kill only owned child processes; mutable data goes in `app.getPath("userData")`, packaged assets in `process.resourcesPath`; embedded SSR binds `127.0.0.1`.
 - **Credentials & IPC**: Secrets reside in `userData/integration-settings.json` (`0600`) + `safeStorage` (`*Async` preferred, IPC exposes masked status only). Verify channel parity across `electron/lib/*.{js,mjs}`, `electron/preload.js`, and `frontend/app/types/global.d.ts`.
 - **Cross-Workspace ESM**: `frontend/` must NEVER import CommonJS (`module.exports`) `.js` files from `electron/`; shared pure helpers belong in zero-dependency `.mjs` ESM modules under `electron/lib/` without top-level `await` (`electron/preload.js` keeps `sandbox: true` and no local `require`).
-- **Subagents & Brokers**: Verify Builder/Red-Team Subagent context isolation and audit logging in `agent-runtime.js`. Moomoo CLI is strictly read-only; non-chat IBKR paths remain strictly read-only; **Agent Alpha** exposes allowlisted `create_order_instruction` staging on OAuth-authorized turns with explicit user intent and final `REVIEW_AND_APPROVE` in IBKR Mobile / Client Portal.
+- **Subagents & Brokers**: Verify Builder/Red-Team Subagent context isolation and audit logging in `agent-runtime.js`. Non-chat broker paths remain strictly read-only; **Agent Alpha** exposes OAuth-authorized order-workflow tools on enabled broker MCP connectors (IBKR `create_order_instruction` staging; Longbridge and Robinhood official MCP order tools) and Moomoo CLI account/order/sim trading commands on explicit user intent, while auth/config mutations and non-order fund transfers remain blocked.
 
 ---
 

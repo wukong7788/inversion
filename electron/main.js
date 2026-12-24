@@ -3,6 +3,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { createAgentRuntime } = require("./lib/agent-runtime");
+const { createBrokerMcpManager } = require("./lib/broker-mcp-manager");
 const { createIbManager } = require("./lib/ib-manager");
 const { createRuntime } = require("./lib/runtime");
 const { createSchedulerManager } = require("./lib/scheduler-manager");
@@ -19,6 +20,7 @@ const runtime = createRuntime(app, PROJECT_ROOT);
 let mainWindow = null;
 let serverManager = null;
 let ibManager = null;
+let brokerMcpManager = null;
 let agentRuntime = null;
 let screenerManager = null;
 let schedulerManager = null;
@@ -266,7 +268,16 @@ function registerIpc(settingsStore) {
   });
   ipcMain.handle("ib:saveSettings", (event, payload) => {
     assertTrustedSender(event);
-    return settingsStore.saveIbSettings(payload);
+    const prev = settingsStore.readIbSettings();
+    const next = settingsStore.saveIbSettings(payload);
+    if (
+      prev.mcpEndpoint !== next.mcpEndpoint ||
+      prev.accountAllowlist !== next.accountAllowlist
+    ) {
+      ibManager?.stopMcpBridge?.();
+      agentRuntime?.clearBrokerMcpBridgeWorkspace?.("ibkr");
+    }
+    return next;
   });
   ipcMain.handle("ib:getStatus", (event) => {
     assertTrustedSender(event);
@@ -287,7 +298,7 @@ function registerIpc(settingsStore) {
   ipcMain.handle("ib:disconnectMcp", async (event) => {
     assertTrustedSender(event);
     const result = await ibManager.disconnectMcp();
-    agentRuntime?.clearIbkrMcpBridgeWorkspace?.();
+    agentRuntime?.clearBrokerMcpBridgeWorkspace?.("ibkr");
     return result;
   });
   ipcMain.handle("ib:listMcpTools", (event, options = {}) => {
@@ -319,6 +330,51 @@ function registerIpc(settingsStore) {
   ipcMain.handle("ib:loginMoomooCli", (event) => {
     assertTrustedSender(event);
     return loginMoomooCli();
+  });
+  ipcMain.handle("brokerMcp:list", (event) => {
+    assertTrustedSender(event);
+    return brokerMcpManager.listAllStatuses();
+  });
+  ipcMain.handle("brokerMcp:getSettings", (event, brokerId) => {
+    assertTrustedSender(event);
+    return brokerMcpManager.getSettings(brokerId);
+  });
+  ipcMain.handle("brokerMcp:saveSettings", (event, payload = {}) => {
+    assertTrustedSender(event);
+    const prev = brokerMcpManager.getSettings(payload?.brokerId);
+    const next = brokerMcpManager.saveSettings(payload?.brokerId, payload?.settings || {});
+    if (
+      prev.mcpEndpoint !== next.mcpEndpoint ||
+      prev.accountAllowlist !== next.accountAllowlist
+    ) {
+      agentRuntime?.clearBrokerMcpBridgeWorkspace?.(payload?.brokerId);
+    }
+    return next;
+  });
+  ipcMain.handle("brokerMcp:getAuthStatus", (event, brokerId) => {
+    assertTrustedSender(event);
+    return brokerMcpManager.getAuthStatus(brokerId);
+  });
+  ipcMain.handle("brokerMcp:authorize", (event, brokerId) => {
+    assertTrustedSender(event);
+    return brokerMcpManager.authorize(brokerId);
+  });
+  ipcMain.handle("brokerMcp:disconnect", async (event, brokerId) => {
+    assertTrustedSender(event);
+    const result = await brokerMcpManager.disconnect(brokerId);
+    agentRuntime?.clearBrokerMcpBridgeWorkspace?.(brokerId);
+    return result;
+  });
+  ipcMain.handle("brokerMcp:testConnection", (event, brokerId) => {
+    assertTrustedSender(event);
+    return brokerMcpManager.testConnection(brokerId);
+  });
+  ipcMain.handle("brokerMcp:listTools", (event, payload = {}) => {
+    assertTrustedSender(event);
+    return brokerMcpManager.listTools(payload?.brokerId, {
+      forceRefresh: Boolean(payload?.forceRefresh),
+      allowOrders: payload?.allowOrders !== false,
+    });
   });
   ipcMain.handle("data-dir:get-info", (event) => {
     assertTrustedSender(event);
@@ -454,6 +510,7 @@ function registerIpc(settingsStore) {
     ipcMain,
     settingsStore,
     ibManager,
+    brokerMcpManager,
     runtime,
     appendLog,
     getWindow: () => mainWindow,
@@ -487,15 +544,23 @@ async function startApplication() {
       }
     },
   });
+  const mcpFetchImpl = (url, init) =>
+    app.isReady() && typeof net?.fetch === "function"
+      ? net.fetch(url, init)
+      : globalThis.fetch(url, init);
   ibManager = createIbManager({
     projectRoot: PROJECT_ROOT,
     runtime,
     settingsStore,
     shell,
-    fetchImpl: (url, init) =>
-      app.isReady() && typeof net?.fetch === "function"
-        ? net.fetch(url, init)
-        : globalThis.fetch(url, init),
+    fetchImpl: mcpFetchImpl,
+    appendLog,
+  });
+  brokerMcpManager = createBrokerMcpManager({
+    ibManager,
+    settingsStore,
+    shell,
+    fetchImpl: mcpFetchImpl,
     appendLog,
   });
   screenerManager = createScreenerManager({
@@ -540,6 +605,7 @@ function cleanup() {
     agentRuntime.cleanup();
     agentRuntime = null;
   }
+  if (brokerMcpManager) brokerMcpManager.cleanup();
   if (ibManager) ibManager.cleanup();
   if (serverManager) serverManager.stop();
 }

@@ -179,7 +179,7 @@ async function initialize(server, experimentalApi = false) {
     : null;
 }
 
-async function getMcpOverrides(server, cwd, ibkrMcpUrl) {
+async function getMcpOverrides(server, cwd, mcpServersOrUrl) {
   const { config } = await server.request("config/read", { cwd });
   if (!config || typeof config !== "object") {
     throw new Error("Codex CLI 未返回有效的配置。");
@@ -190,9 +190,28 @@ async function getMcpOverrides(server, cwd, ibkrMcpUrl) {
     throw new Error("Codex CLI MCP 配置包含不支持的服务器名称。");
   }
   const overrides = Object.fromEntries(names.map((name) => [`mcp_servers.${name}.enabled`, false]));
-  let managedServer = null;
-  if (ibkrMcpUrl) {
-    const url = new URL(ibkrMcpUrl);
+
+  const entries = Array.isArray(mcpServersOrUrl)
+    ? mcpServersOrUrl
+    : mcpServersOrUrl
+      ? [
+          {
+            id: "ibkr",
+            serverName: "ibkr",
+            managedCodexServer: INVERSION_IBKR_SERVER,
+            displayName: "IBKR MCP",
+            url: mcpServersOrUrl,
+          },
+        ]
+      : [];
+
+  const takenNames = new Set(names);
+  const managedServers = new Map();
+  let primaryManagedServer = null;
+
+  for (const entry of entries) {
+    if (!entry?.url) continue;
+    const url = new URL(entry.url);
     if (
       url.protocol !== "http:" ||
       url.hostname !== "127.0.0.1" ||
@@ -203,15 +222,20 @@ async function getMcpOverrides(server, cwd, ibkrMcpUrl) {
       url.hash ||
       !url.pathname.startsWith("/mcp/")
     ) {
-      throw new Error("IBKR MCP 桥接地址无效。");
+      throw new Error(`${entry.displayName || "MCP"} 桥接地址无效。`);
     }
-    managedServer = INVERSION_IBKR_SERVER;
-    for (let index = 1; names.includes(managedServer); index += 1) {
-      managedServer = `${INVERSION_IBKR_SERVER}_${index}`;
+    const baseName = entry.managedCodexServer || `inversion_${entry.serverName || "mcp"}`;
+    let managedName = baseName;
+    for (let index = 1; takenNames.has(managedName); index += 1) {
+      managedName = `${baseName}_${index}`;
     }
-    overrides[`mcp_servers.${managedServer}`] = { url: url.href, enabled: true };
+    takenNames.add(managedName);
+    overrides[`mcp_servers.${managedName}`] = { url: url.href, enabled: true };
+    managedServers.set(managedName, entry.serverName || "ibkr");
+    if (!primaryManagedServer) primaryManagedServer = managedName;
   }
-  return { config: overrides, managedServer };
+
+  return { config: overrides, managedServer: primaryManagedServer, managedServers };
 }
 
 class CodexRunner {
@@ -419,6 +443,16 @@ class CodexRunner {
       if (error) {
         if (options.ibkrMcpUrl)
           error.message = error.message.replaceAll(options.ibkrMcpUrl, "[IBKR MCP]");
+        if (Array.isArray(options.mcpServers)) {
+          for (const srv of options.mcpServers) {
+            if (srv?.url) {
+              error.message = error.message.replaceAll(
+                srv.url,
+                `[${srv.displayName || srv.serverName || "Broker MCP"}]`,
+              );
+            }
+          }
+        }
         options.onError(error);
       } else
         options.onComplete({
@@ -471,10 +505,12 @@ class CodexRunner {
     };
     try {
       await initialize(server, true);
-      const { config, managedServer } = await getMcpOverrides(
+      const { config, managedServers } = await getMcpOverrides(
         server,
         this.projectRoot,
-        options.ibkrMcpUrl,
+        Array.isArray(options.mcpServers) && options.mcpServers.length > 0
+          ? options.mcpServers
+          : options.ibkrMcpUrl,
       );
       const { thread, sandbox, approvalPolicy } = await server.request("thread/start", {
         cwd: this.projectRoot,
@@ -518,9 +554,7 @@ class CodexRunner {
                 if (item.phase !== "commentary") finalText = item.text;
               } else if (
                 (item?.type === "commandExecution" ||
-                  (item?.type === "mcpToolCall" &&
-                    managedServer &&
-                    item.server === managedServer)) &&
+                  (item?.type === "mcpToolCall" && managedServers.has(item.server))) &&
                 typeof item.id === "string"
               ) {
                 const callId = `${options.runId}_${item.id}`;
@@ -533,7 +567,7 @@ class CodexRunner {
                           callId,
                           toolName: "call_mcp_tool",
                           args: {
-                            ServerName: "ibkr",
+                            ServerName: managedServers.get(item.server) || "ibkr",
                             ToolName: item.tool,
                             Arguments: item.arguments,
                           },

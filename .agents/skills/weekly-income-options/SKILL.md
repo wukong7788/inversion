@@ -11,15 +11,15 @@ description: 面向每周稳健收租 $50–$200 目标的 7–14 DTE 纯定义�
 
 1. **只读与定义风险铁律**：
    - `data/short_term_options/` 仅使用 Python 3.12 标准库，不读写本地外部数据库或仓库状态。
-   - Moomoo CLI 仅允许白名单只读查询；**严禁**任何下单、改撤单、模拟盘、加密货币或修改配置命令。
+   - Moomoo CLI 仅允许白名单查询及受控账户/交易命令（`account`、`position`、`order` 含两步 `--execute` 确认、`sim`）；**严禁**修改认证/配置的命令。
    - **严禁裸卖 Put / 裸卖 Call**：每笔收租单必须带保护腿锁定最大亏损；**严禁以“长期看好”为由扛成接货单**。
 2. **本技能已完全自包含（提速核心）**：
    - **无需额外读取** `short-term-options` 或 `moomoo-options` 技能文档；
    - `income` 模式默认优先选择**周五标准周度到期日（`--prefer-friday`）**、高价 ETF（如 `SPY/QQQ`）自动覆盖 `\$5` 整数档行权价、精扫自动跳过收租不需要的 `60m/option-event/oi-dist`，且 `income_candidates` 与 stdout 摘要**已直接内嵌 S/A/B 分级、择时标签、节假日红利与各腿 `bid/ask/delta/oi`**：**扫描完成后严禁再手写临时 Python 脚本翻查 JSON 或二次重扫期权链**。
    - 新闻与宏观预期核验直接使用 **`search_web`**（禁止调用易报参数错的 `moomoo news-by-security`）。
    - 执行工具前**不要输出“正在扫描/正在等待”等过程播报**，等工具全部返回后直接输出最终结构化报告。
-3. **IBKR MCP 终审下单**：
-   - 严禁把 Moomoo 合约代码当作 IBKR `conId`。进入下单前必须在 **IBKR MCP** 核对账户持仓、购买力、逐腿参数与开盘实时双边盘口，再通过 `create_order_instruction` 提交 `REVIEW_AND_APPROVE`。
+3. **券商下单复核**：
+   - 严禁把 Moomoo 合约代码当作 IBKR `conId`。经 IBKR MCP 下单前须核对持仓、购买力、逐腿参数与实时双边盘口后提交 `create_order_instruction`；若用户明确指定 Moomoo CLI / Longbridge MCP / Robinhood MCP，须在对应渠道核对盘口并确认后再下单。
 
 ## 两段式极速只读扫描工作流
 

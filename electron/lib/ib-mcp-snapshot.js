@@ -1,4 +1,4 @@
-const { maskAccountId, selectAccountId } = require("./ib-mcp-policy");
+const { isSafeReadOnlySnapshotTool, maskAccountId, selectAccountId } = require("./ib-mcp-policy");
 const {
   DEFAULT_MCP_ENDPOINT,
   assertSafeWebUrl,
@@ -45,9 +45,12 @@ function createIbMcpSnapshotRunner({
   openSessionAndListTools,
   callTool,
   appendLog = () => {},
+  providerLabel = "IBKR",
+  defaultEndpoint = DEFAULT_MCP_ENDPOINT,
+  saveAuth = (payload) => settingsStore.saveIbMcpAuth(payload),
 }) {
   async function run(command, settings = {}) {
-    const endpoint = assertSafeWebUrl(settings.mcpEndpoint || DEFAULT_MCP_ENDPOINT, "MCP endpoint");
+    const endpoint = assertSafeWebUrl(settings.mcpEndpoint || defaultEndpoint, "MCP endpoint");
     const { host, port } = parseEndpointHostPort(endpoint);
     const env = settings.environment || "paper";
     const timeoutSec = settings.timeoutSec;
@@ -81,10 +84,11 @@ function createIbMcpSnapshotRunner({
     try {
       const { sessionId, tools } = await openSessionAndListTools(endpoint, auth.accessToken, timeoutSec);
       const toolNames = tools.map((t) => t.name);
-      appendLog(`[electron] IBKR MCP tools discovered (${toolNames.length}): ${toolNames.join(", ")}`);
+      appendLog(`[electron] ${providerLabel} MCP tools discovered (${toolNames.length}): ${toolNames.join(", ")}`);
 
+      const readOnlyTools = tools.filter((t) => isSafeReadOnlySnapshotTool(t));
       const accountsTools = findToolsByKeywords(
-        tools,
+        readOnlyTools,
         [/(?:^|[_\s-])accounts?(?:$|[_\s-])/, /subaccounts/],
         [...NON_SNAPSHOT_EXCLUDE, /summary/, /ledger/, /position/, /holding/],
       );
@@ -118,7 +122,7 @@ function createIbMcpSnapshotRunner({
 
       const masked = selectedAccountId ? maskAccountId(selectedAccountId) : auth.maskedAccountId || "OAUTH";
       if (selectedAccountId && auth.maskedAccountId !== masked) {
-        await settingsStore.saveIbMcpAuth({ ...auth, maskedAccountId: masked });
+        await saveAuth({ ...auth, maskedAccountId: masked });
       }
 
       if (command === "status") {
@@ -139,12 +143,12 @@ function createIbMcpSnapshotRunner({
       }
 
       const summaryTools = findToolsByKeywords(
-        tools,
+        readOnlyTools,
         [/summary/, /balance/, /ledger/, /portfolio/, /account/],
         [...NON_SNAPSHOT_EXCLUDE, /position/, /holding/, /^(get|list)_accounts$/],
       ).sort((a, b) => scoreSummaryTool(b) - scoreSummaryTool(a));
       const positionTools = findToolsByKeywords(
-        tools,
+        readOnlyTools,
         [/position/, /holding/, /portfolio/],
         [...NON_SNAPSHOT_EXCLUDE, /summary/, /ledger/, /balance/, /^(get|list)_accounts$/],
       ).sort((a, b) => scorePositionTool(b) - scorePositionTool(a));

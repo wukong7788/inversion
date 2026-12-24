@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { getBrokerMcpConfig } = require("./broker-mcp-registry");
 
 const AI_PROVIDER_DEFAULTS = {
   deepseek: {
@@ -168,7 +169,17 @@ function createSettingsStore({ app, safeStorage, appendLog }) {
   const integrationPath = path.join(app.getPath("userData"), "integration-settings.json");
   const ibPath = path.join(app.getPath("userData"), "ib-settings.json");
   const ibMcpAuthPath = path.join(app.getPath("userData"), "ib-mcp-auth.json");
+  const brokerMcpSettingsPath = path.join(app.getPath("userData"), "broker-mcp-settings.json");
   const dataPath = path.join(app.getPath("userData"), "data-settings.json");
+
+  function resolveBrokerAuthPath(brokerId) {
+    const clean = String(brokerId || "").trim().toLowerCase();
+    if (clean === "ibkr") return ibMcpAuthPath;
+    if (!/^[a-z0-9_-]+$/.test(clean)) {
+      throw new Error(`Invalid broker MCP identifier: ${brokerId}`);
+    }
+    return path.join(app.getPath("userData"), `broker-mcp-auth-${clean}.json`);
+  }
 
   async function isEncryptionAvailable() {
     if (typeof safeStorage?.isAsyncEncryptionAvailable === "function") {
@@ -490,11 +501,13 @@ function createSettingsStore({ app, safeStorage, appendLog }) {
 
   async function publicIbMcpAuth(auth) {
     const resolved = auth === undefined ? await readIbMcpAuth() : auth;
+    const configuredEndpoint = readIbSettings().mcpEndpoint || DEFAULT_IB_MCP_ENDPOINT;
     if (!resolved) {
       return {
         connected: false,
         expired: false,
-        endpoint: readIbSettings().mcpEndpoint || DEFAULT_IB_MCP_ENDPOINT,
+        endpointMismatch: false,
+        endpoint: configuredEndpoint,
         scope: "mcp.read",
         authorizedAt: null,
         expiresAt: null,
@@ -502,12 +515,19 @@ function createSettingsStore({ app, safeStorage, appendLog }) {
         hasRefreshToken: false,
       };
     }
+    const endpointMismatch = Boolean(
+      configuredEndpoint && resolved.endpoint && resolved.endpoint !== configuredEndpoint,
+    );
     const expiresMs = resolved.expiresAt ? Date.parse(resolved.expiresAt) : NaN;
     const isExpired = Number.isFinite(expiresMs) && expiresMs <= Date.now();
     return {
-      connected: Boolean(resolved.accessToken) && (!isExpired || Boolean(resolved.refreshToken)),
+      connected:
+        !endpointMismatch &&
+        Boolean(resolved.accessToken) &&
+        (!isExpired || Boolean(resolved.refreshToken)),
       expired: isExpired && !resolved.refreshToken,
-      endpoint: resolved.endpoint,
+      endpointMismatch,
+      endpoint: configuredEndpoint,
       scope: resolved.scope,
       authorizedAt: resolved.authorizedAt,
       expiresAt: resolved.expiresAt,
@@ -545,6 +565,182 @@ function createSettingsStore({ app, safeStorage, appendLog }) {
     return next;
   }
 
+  function readBrokerMcpSettings(brokerId) {
+    const config = getBrokerMcpConfig(brokerId);
+    if (!config) throw new Error(`Unsupported broker MCP provider: ${brokerId}`);
+    if (config.id === "ibkr") return readIbSettings();
+    const rawAll = readJson(brokerMcpSettingsPath, {}, (error) => {
+      appendLog(`[electron] Failed to read broker MCP settings: ${error.message}`);
+    });
+    const entry =
+      rawAll?.[config.id] && typeof rawAll[config.id] === "object" && !Array.isArray(rawAll[config.id])
+        ? rawAll[config.id]
+        : {};
+    return {
+      mcpEndpoint: normalizeMcpEndpoint(entry.mcpEndpoint, config.defaultEndpoint),
+      timeoutSec:
+        Number.isInteger(entry.timeoutSec) && entry.timeoutSec > 0 && entry.timeoutSec <= 120
+          ? entry.timeoutSec
+          : 20,
+      accountAllowlist:
+        typeof entry.accountAllowlist === "string" ? entry.accountAllowlist.trim() : "",
+    };
+  }
+
+  function saveBrokerMcpSettings(brokerId, payload = {}) {
+    const config = getBrokerMcpConfig(brokerId);
+    if (!config) throw new Error(`Unsupported broker MCP provider: ${brokerId}`);
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      throw new TypeError("Broker MCP settings payload must be an object.");
+    }
+    if (config.id === "ibkr") return saveIbSettings(payload);
+    const rawAll = readJson(brokerMcpSettingsPath, {}, (error) => {
+      appendLog(`[electron] Failed to read broker MCP settings: ${error.message}`);
+    });
+    const previous = readBrokerMcpSettings(config.id);
+    const nextEntry = {
+      mcpEndpoint: normalizeMcpEndpoint(
+        payload.mcpEndpoint,
+        previous.mcpEndpoint || config.defaultEndpoint,
+      ),
+      timeoutSec:
+        Number.isInteger(payload.timeoutSec) && payload.timeoutSec > 0 && payload.timeoutSec <= 120
+          ? payload.timeoutSec
+          : previous.timeoutSec,
+      accountAllowlist:
+        typeof payload.accountAllowlist === "string"
+          ? payload.accountAllowlist.trim()
+          : previous.accountAllowlist,
+    };
+    atomicWriteJson(brokerMcpSettingsPath, {
+      ...rawAll,
+      [config.id]: nextEntry,
+    });
+    return nextEntry;
+  }
+
+  async function readBrokerMcpAuth(brokerId) {
+    const config = getBrokerMcpConfig(brokerId);
+    if (!config) throw new Error(`Unsupported broker MCP provider: ${brokerId}`);
+    if (config.id === "ibkr") return readIbMcpAuth();
+    const authPath = resolveBrokerAuthPath(config.id);
+    const raw = readJson(authPath, null, (error) => {
+      appendLog(`[electron] Failed to read ${config.providerLabel} MCP auth: ${error.message}`);
+    });
+    if (!raw || typeof raw !== "object") return null;
+    const accessToken = await decryptSecret(raw, "accessToken");
+    const refreshToken = await decryptSecret(raw, "refreshToken");
+    if (!accessToken && !refreshToken) return null;
+    return {
+      endpoint: normalizeMcpEndpoint(raw.endpoint, config.defaultEndpoint),
+      clientId: validateText(raw.clientId, "", 512),
+      tokenEndpoint: validateText(raw.tokenEndpoint, "", 512),
+      revocationEndpoint: validateText(raw.revocationEndpoint, "", 512),
+      scope: validateText(raw.scope, config.defaultScope || "", 256),
+      authorizedAt: typeof raw.authorizedAt === "string" ? raw.authorizedAt : null,
+      expiresAt: typeof raw.expiresAt === "string" ? raw.expiresAt : null,
+      maskedAccountId: validateText(raw.maskedAccountId, "", 64) || null,
+      accessToken,
+      refreshToken,
+    };
+  }
+
+  async function saveBrokerMcpAuth(brokerId, payload = {}) {
+    const config = getBrokerMcpConfig(brokerId);
+    if (!config) throw new Error(`Unsupported broker MCP provider: ${brokerId}`);
+    if (config.id === "ibkr") return saveIbMcpAuth(payload);
+    const accessToken = validateText(payload.accessToken, "", 16384);
+    const refreshToken = validateText(payload.refreshToken, "", 16384);
+    if (!accessToken && !refreshToken) {
+      throw new Error(`${config.providerLabel} MCP auth payload requires an access token or refresh token.`);
+    }
+    const authPath = resolveBrokerAuthPath(config.id);
+    const diskValue = {
+      version: 1,
+      endpoint: normalizeMcpEndpoint(payload.endpoint, config.defaultEndpoint),
+      clientId: validateText(payload.clientId, "", 512),
+      tokenEndpoint: validateText(payload.tokenEndpoint, "", 512),
+      revocationEndpoint: validateText(payload.revocationEndpoint, "", 512),
+      scope: validateText(payload.scope, config.defaultScope || "", 256),
+      authorizedAt:
+        typeof payload.authorizedAt === "string" ? payload.authorizedAt : new Date().toISOString(),
+      expiresAt: typeof payload.expiresAt === "string" ? payload.expiresAt : null,
+      maskedAccountId: validateText(payload.maskedAccountId, "", 64) || null,
+      ...(accessToken
+        ? {
+            accessTokenEncrypted: await encryptSecret(
+              accessToken,
+              `${config.providerLabel} MCP access token`,
+            ),
+          }
+        : {}),
+      ...(refreshToken
+        ? {
+            refreshTokenEncrypted: await encryptSecret(
+              refreshToken,
+              `${config.providerLabel} MCP refresh token`,
+            ),
+          }
+        : {}),
+    };
+    atomicWriteJson(authPath, diskValue);
+    return publicBrokerMcpAuth(config.id);
+  }
+
+  async function clearBrokerMcpAuth(brokerId) {
+    const config = getBrokerMcpConfig(brokerId);
+    if (!config) throw new Error(`Unsupported broker MCP provider: ${brokerId}`);
+    if (config.id === "ibkr") return clearIbMcpAuth();
+    const authPath = resolveBrokerAuthPath(config.id);
+    try {
+      if (fs.existsSync(authPath)) fs.unlinkSync(authPath);
+    } catch (error) {
+      appendLog(`[electron] Failed to clear ${config.providerLabel} MCP auth: ${error.message}`);
+    }
+    return publicBrokerMcpAuth(config.id);
+  }
+
+  async function publicBrokerMcpAuth(brokerId, auth) {
+    const config = getBrokerMcpConfig(brokerId);
+    if (!config) throw new Error(`Unsupported broker MCP provider: ${brokerId}`);
+    if (config.id === "ibkr") return publicIbMcpAuth(auth);
+    const resolved = auth === undefined ? await readBrokerMcpAuth(config.id) : auth;
+    const configuredEndpoint =
+      readBrokerMcpSettings(config.id).mcpEndpoint || config.defaultEndpoint;
+    if (!resolved) {
+      return {
+        connected: false,
+        expired: false,
+        endpointMismatch: false,
+        endpoint: configuredEndpoint,
+        scope: config.defaultScope || "",
+        authorizedAt: null,
+        expiresAt: null,
+        maskedAccountId: null,
+        hasRefreshToken: false,
+      };
+    }
+    const endpointMismatch = Boolean(
+      configuredEndpoint && resolved.endpoint && resolved.endpoint !== configuredEndpoint,
+    );
+    const expiresMs = resolved.expiresAt ? Date.parse(resolved.expiresAt) : NaN;
+    const isExpired = Number.isFinite(expiresMs) && expiresMs <= Date.now();
+    return {
+      connected:
+        !endpointMismatch &&
+        Boolean(resolved.accessToken) &&
+        (!isExpired || Boolean(resolved.refreshToken)),
+      expired: isExpired && !resolved.refreshToken,
+      endpointMismatch,
+      endpoint: configuredEndpoint,
+      scope: resolved.scope,
+      authorizedAt: resolved.authorizedAt,
+      expiresAt: resolved.expiresAt,
+      maskedAccountId: resolved.maskedAccountId,
+      hasRefreshToken: Boolean(resolved.refreshToken),
+    };
+  }
+
   return {
     omdoCredentialEnvironment,
     publicIntegrationSettings,
@@ -556,6 +752,12 @@ function createSettingsStore({ app, safeStorage, appendLog }) {
     saveIbMcpAuth,
     clearIbMcpAuth,
     publicIbMcpAuth,
+    readBrokerMcpSettings,
+    saveBrokerMcpSettings,
+    readBrokerMcpAuth,
+    saveBrokerMcpAuth,
+    clearBrokerMcpAuth,
+    publicBrokerMcpAuth,
     readDataSettings,
     saveDataSettings,
     clearDataSettings,

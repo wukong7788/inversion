@@ -59,14 +59,19 @@ interface ComposerPanelProps {
   onRefreshSkills: () => void;
   // Connectors
   ibkrMcpEnabled: boolean;
+  enabledConnectors?: Record<AgentConnectorId, boolean>;
   connectorsState: AgentConnectorsState | null;
   isConnectorMenuOpen: boolean;
   onSetConnectorMenuOpen: (open: boolean) => void;
   connectorSaving: boolean;
   connectorAuthorizing: boolean;
+  connectorAuthorizingId?: AgentConnectorId | null;
+  authorizingByConnector?: Partial<Record<AgentConnectorId, boolean>>;
   connectorError: string | null;
   ibkrMcpTools: IbMcpToolInfo[];
   ibkrMcpToolsLoading: boolean;
+  connectorTools?: Partial<Record<AgentConnectorId, IbMcpToolInfo[]>>;
+  connectorToolsLoading?: Partial<Record<AgentConnectorId, boolean>>;
   moomooStatus?: MoomooCliStatus | null;
   moomooChecking?: boolean;
   moomooUpdating?: boolean;
@@ -78,8 +83,11 @@ interface ComposerPanelProps {
   onLoginMoomooCli?: () => void;
   onRefreshConnectors: () => void;
   onRefreshIbkrMcpTools: () => void;
+  onRefreshConnectorTools?: (connectorId: AgentConnectorId) => void;
   onToggleIbkrConnector: (nextEnabled: boolean) => void;
   onAuthorizeIbkrConnector: () => void;
+  onToggleConnector?: (connectorId: AgentConnectorId, nextEnabled: boolean) => void;
+  onAuthorizeConnector?: (connectorId: AgentConnectorId) => void;
   // Reasoning effort & Agy model
   effort: AgentReasoningEffort;
   onSelectEffort: (level: AgentReasoningEffort) => void;
@@ -118,14 +126,19 @@ export function ComposerPanel({
   onSelectSkill,
   onRefreshSkills,
   ibkrMcpEnabled,
+  enabledConnectors,
   connectorsState,
   isConnectorMenuOpen,
   onSetConnectorMenuOpen,
   connectorSaving,
   connectorAuthorizing,
+  connectorAuthorizingId = null,
+  authorizingByConnector,
   connectorError,
   ibkrMcpTools,
   ibkrMcpToolsLoading,
+  connectorTools,
+  connectorToolsLoading,
   moomooStatus = null,
   moomooChecking = false,
   moomooUpdating = false,
@@ -137,8 +150,11 @@ export function ComposerPanel({
   onLoginMoomooCli,
   onRefreshConnectors,
   onRefreshIbkrMcpTools,
+  onRefreshConnectorTools,
   onToggleIbkrConnector,
   onAuthorizeIbkrConnector,
+  onToggleConnector,
+  onAuthorizeConnector,
   effort,
   onSelectEffort,
   agyModelId,
@@ -321,9 +337,16 @@ export function ComposerPanel({
                 <span className="text-[11px] font-medium">Skills</span>
               </Button>
 
-              {/* Connectors selector (IBKR MCP + Moomoo CLI) */}
+              {/* Connectors selector (IBKR / Longbridge / Robinhood MCP + Moomoo CLI) */}
               {(() => {
+                const ibkrOn = enabledConnectors?.ibkrMcp ?? ibkrMcpEnabled;
+                const longbridgeOn = Boolean(enabledConnectors?.longbridgeMcp);
+                const robinhoodOn = Boolean(enabledConnectors?.robinhoodMcp);
                 const ibkrConnected = Boolean(connectorsState?.ibkrMcp?.auth?.connected);
+                const longbridgeConnected = Boolean(
+                  connectorsState?.longbridgeMcp?.auth?.connected,
+                );
+                const robinhoodConnected = Boolean(connectorsState?.robinhoodMcp?.auth?.connected);
                 const moomooReady = Boolean(
                   moomooStatus?.installed &&
                   moomooStatus?.loggedIn &&
@@ -336,10 +359,20 @@ export function ComposerPanel({
                     moomooStatus?.status === "error" ||
                     moomooStatus?.apiReachable === false),
                 );
-                const hasWarning = (ibkrMcpEnabled && !ibkrConnected) || moomooWarning;
-                const hasHealthy = (ibkrMcpEnabled && ibkrConnected) || moomooReady;
+                const hasWarning =
+                  (ibkrOn && !ibkrConnected) ||
+                  (longbridgeOn && !longbridgeConnected) ||
+                  (robinhoodOn && !robinhoodConnected) ||
+                  moomooWarning;
+                const hasHealthy =
+                  (ibkrOn && ibkrConnected) ||
+                  (longbridgeOn && longbridgeConnected) ||
+                  (robinhoodOn && robinhoodConnected) ||
+                  moomooReady;
                 const activeNames = [
-                  ibkrMcpEnabled ? "IBKR" : null,
+                  ibkrOn ? "IBKR" : null,
+                  longbridgeOn ? "长桥" : null,
+                  robinhoodOn ? "Robinhood" : null,
                   moomooReady ? "Moomoo" : null,
                 ].filter(Boolean);
                 const pillLabel =
@@ -370,7 +403,7 @@ export function ComposerPanel({
                               ? "bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 border-cyan-400/50"
                               : "border-slate-200/80 dark:border-slate-800 text-slate-500 hover:text-cyan-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-900",
                       )}
-                      title="配置连接器与查看状态 (IBKR MCP / Moomoo CLI)"
+                      title="配置连接器与查看状态 (IBKR / Longbridge / Robinhood MCP & Moomoo CLI)"
                     >
                       <span
                         className={cn(
@@ -394,17 +427,28 @@ export function ComposerPanel({
                           connectorsState?.ibkrMcp?.endpoint ||
                           "https://api.ibkr.com/v1/api/mcp-public"
                         }
+                        enabledConnectors={enabledConnectors}
+                        connectorsState={connectorsState}
                         hasElectron={hasElectron}
                         bridgeSupported={Boolean(
                           hasElectron &&
                           typeof window !== "undefined" &&
                           window.electronAPI?.ib?.listMcpTools,
                         )}
+                        brokerBridgeSupported={Boolean(
+                          hasElectron &&
+                          typeof window !== "undefined" &&
+                          window.electronAPI?.brokerMcp?.listTools,
+                        )}
                         saving={connectorSaving}
                         authorizing={connectorAuthorizing}
+                        authorizingId={connectorAuthorizingId}
+                        authorizingByConnector={authorizingByConnector}
                         errorMessage={connectorError}
                         mcpTools={ibkrMcpTools}
                         toolsLoading={ibkrMcpToolsLoading}
+                        connectorTools={connectorTools}
+                        connectorToolsLoading={connectorToolsLoading}
                         moomooStatus={moomooStatus}
                         moomooChecking={moomooChecking}
                         moomooUpdating={moomooUpdating}
@@ -430,8 +474,11 @@ export function ComposerPanel({
                         onUpdateMoomoo={onUpdateMoomooCli}
                         onLoginMoomoo={onLoginMoomooCli}
                         onRefreshTools={onRefreshIbkrMcpTools}
+                        onRefreshConnectorTools={onRefreshConnectorTools}
                         onToggleIbkr={onToggleIbkrConnector}
                         onAuthorizeIbkr={onAuthorizeIbkrConnector}
+                        onToggleConnector={onToggleConnector}
+                        onAuthorizeConnector={onAuthorizeConnector}
                         onClose={() => onSetConnectorMenuOpen(false)}
                       />
                     )}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { BrokerIcon } from "~/components/icons/broker-icons";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Select } from "~/components/ui/select";
@@ -289,8 +290,9 @@ export function IbkrSettingsCard() {
       <section className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="flex flex-wrap items-center gap-3">
+            <BrokerIcon broker="ibkr" size={20} />
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              IBKR Read-only
+              IBKR Connector
             </span>
             <StatusBadge status={badgeStatus} label={badgeLabel} />
             <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">

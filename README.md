@@ -10,6 +10,19 @@
 
 ![Inversion Ticker Graph — GOOGL SEC Lineage & Thesis Overview](docs/images/ticker-graph-overview.png)
 
+## Multi-Broker Connectivity (MCP & CLI)
+
+Connect your research workspace directly to **four major brokerages** in one unified desktop app — inspect live positions, option chains, Greeks/IV/GEX, and execute OAuth-authorized or two-step confirmed orders without ever leaking personal holdings or credentials out of your local `userData` (`safeStorage`, `0600`).
+
+| | Broker Connector | Protocol & Auth | Coverage & Execution Safeguards |
+| :---: | :--- | :--- | :--- |
+| ![IBKR](docs/images/brokers/ibkr.svg) | **Interactive Brokers (IBKR)** | Official Remote MCP (`OAuth 2.1 + PKCE`) or Local Gateway | US/Global equities, options & multi-leg combos; `create_order_instruction` staging with IB Mobile `REVIEW_AND_APPROVE` |
+| ![Longbridge](docs/images/brokers/longbridge.svg) | **Longbridge (长桥证券)** | Official Hosted MCP (`mcp.longbridge.com` / `.cn`, `OAuth 2.1 + PKCE`) | US, HK, SG & CN equities, option chains, fundamentals, portfolio & App-confirmed trading (200+ tools) |
+| ![Robinhood](docs/images/brokers/robinhood.svg) | **Robinhood (Agentic Trading)** | Official Hosted MCP (`agent.robinhood.com/mcp/trading`, `OAuth 2.1 + PKCE + DCR`) | US equities, options & crypto; strictly isolated inside a dedicated funded **Agentic Trading** sub-account with App approvals |
+| ![Moomoo](docs/images/brokers/moomoo.svg) | **Moomoo CLI** | Local `moomoo` CLI (OAuth session + OS keychain) | High-speed batch snapshots, IV Rank/HV, option chains, GEX/Max Pain, account/positions & `order` (`--execute` two-step confirmation) / `sim` |
+
+> **Local Privacy Isolation:** All broker OAuth tokens, account balances, positions, and order logs remain strictly in local encrypted `userData` and are never uploaded to Git or `omdo`.
+
 ## Quickstart (5 Minutes)
 
 1. **Get a free API key (500 requests/mo, no card required):**
@@ -75,7 +88,17 @@
 4. **Open-Core 架构与隐私物理隔离（与 [OMDO](https://omdo.dev) API 协同）**
    - **标准化 `DataProvider` 边界**：开源仓库通过 `OmdoProvider`（[https://omdo.dev](https://omdo.dev) HTTP / [MCP](https://omdo.dev/docs/mcp/)）与 `FixtureProvider`（离线确定性测试）获取经过质检的 SEC/市场数据，配合端侧按需 `YFinanceMarketProvider` 与本地 `xnys_calendar.py`；
    - **结构化与非结构化协同**：本地通过四道确定性校验闸门验证电话会增量摘录、跨季拆弹进展、产业链读穿与逆向逻辑链；
-   - **个人隐私物理隔离**：IBKR 实时持仓、Moomoo 期权扫描、API Key 与个人交易决策永远留在本地 `userData`，绝不进入 Git 或公共图谱。
+   - **个人隐私物理隔离**：各券商 OAuth Token、实时持仓、Moomoo 期权扫描、API Key 与个人交易决策永远留在本地加密 `userData`（`safeStorage` + `0600` 权限），绝不进入 Git 或公共图谱。
+
+5. **一站式多券商原生连接（IBKR / 长桥证券 / Robinhood / Moomoo）**
+   - 在 **Settings → 券商连接** 与 **Agent Alpha 连接器菜单** 中可一键启用并授权四大主流券商，同时兼顾高自由度交易与端侧风控隔离：
+
+| 图标 | 券商连接器 | 接入协议与节点 | 核心能力与安全兜底 |
+| :---: | :--- | :--- | :--- |
+| ![IBKR](docs/images/brokers/ibkr.svg) | **IBKR（盈透证券）** | 官方远程 MCP（OAuth 2.1 + PKCE）或本地 Gateway | 全球多市场、期权与多腿 Combo 盘口；支持 `create_order_instruction` 待审批指令 + IB Mobile App 终审确认 |
+| ![Longbridge](docs/images/brokers/longbridge.svg) | **长桥证券（Longbridge）** | 官方托管 MCP（支持 `mcp.longbridge.com` 国际 / `mcp.longbridge.cn` 大陆优化节点，OAuth 2.1） | 美/港/新/A 股行情、K 线、期权链、窝轮、基本面、持仓与官方下单/定投/网格（免配 App Key/Secret） |
+| ![Robinhood](docs/images/brokers/robinhood.svg) | **Robinhood** | 官方 Agentic Trading MCP（`agent.robinhood.com/mcp/trading`，OAuth 2.1 + PKCE + DCR） | 美股现货、期权与 Crypto 查询及下单；强制隔离在独立 Agentic 子账户内，支持 App 交易审批 |
+| ![Moomoo](docs/images/brokers/moomoo.svg) | **Moomoo CLI** | 本机 `moomoo` CLI | 极速批量快照、IV Rank/HV、期权链 Greeks/OI/GEX/Max Pain，以及账户持仓与实盘两步 `--execute` 确认 / `sim` 模拟下单 |
 
 ### 视图与架构文档
 
